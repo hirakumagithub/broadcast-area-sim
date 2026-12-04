@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>放送エリア電界強度シミュレータ 3D 取扱説明書</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --paper: #ffffff;
+      --ink: #0f172a;
+      --muted: #475569;
+      --accent: #0284c7;
+      --accent-soft: #e0f2fe;
+      --border: #cbd5e1;
+      --warn-bg: #fef2f2;
+      --warn-border: #ef4444;
+      --warn-ink: #991b1b;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", "Meiryo", sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.52;
+      font-size: 13px;
+      padding: 20px 12px;
+    }
+    .page {
+      max-width: 210mm;
+      min-height: 297mm;
+      margin: 0 auto 24px auto;
+      background: var(--paper);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 14mm 15mm;
+      box-shadow: 0 4px 16px rgba(15, 23, 42, 0.08);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      page-break-after: always;
+      break-after: page;
+    }
+    .page:last-child {
+      page-break-after: auto;
+      break-after: auto;
+      margin-bottom: 0;
+    }
+    .doc-header {
+      border-bottom: 2.5px solid var(--accent);
+      padding-bottom: 7px;
+      margin-bottom: 11px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 10px;
+    }
+    .doc-header > div:first-child {
+      min-width: 0;
+      flex: 1;
+    }
+    .doc-title {
+      font-size: 17.5px;
+      font-weight: 800;
+      color: var(--ink);
+      letter-spacing: 0.01em;
+      white-space: nowrap;
+    }
+    .doc-sub {
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+    .doc-badge {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border: 1px solid #7dd3fc;
+      font-weight: 700;
+      font-size: 10.5px;
+      padding: 3px 9px;
+      border-radius: 4px;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    h2 {
+      font-size: 14px;
+      font-weight: 800;
+      color: var(--accent);
+      border-left: 4px solid var(--accent);
+      padding-left: 8px;
+      margin: 11px 0 6px 0;
+    }
+    h2:first-child { margin-top: 0; }
+    h3 {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--ink);
+      margin: 8px 0 4px 0;
+    }
+    p { margin-bottom: 6px; }
+    ul, ol {
+      margin: 4px 0 7px 19px;
+    }
+    li { margin-bottom: 3px; }
+    .card {
+      background: #f1f5f9;
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 8px 11px;
+      margin: 6px 0;
+    }
+    .formula-box {
+      background: #0f172a;
+      color: #f8fafc;
+      border-radius: 5px;
+      padding: 7px 11px;
+      margin: 6px 0;
+      font-family: "Consolas", "Courier New", monospace;
+      font-size: 11.8px;
+      line-height: 1.48;
+      overflow-x: auto;
+    }
+    .formula-box .comment {
+      color: #7dd3fc;
+      font-family: "Hiragino Kaku Gothic ProN", "Meiryo", sans-serif;
+      font-size: 10.5px;
+    }
+    .warn-box {
+      background: var(--warn-bg);
+      border: 1.5px solid var(--warn-border);
+      border-radius: 5px;
+      padding: 8px 11px;
+      margin-top: 7px;
+      color: var(--warn-ink);
+    }
+    .warn-title {
+      font-weight: 800;
+      font-size: 12px;
+      margin-bottom: 3px;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 6px 0;
+      font-size: 11.5px;
+    }
+    th, td {
+      border: 1px solid var(--border);
+      padding: 4.5px 6.5px;
+      text-align: left;
+      vertical-align: top;
+    }
+    th {
+      background: #e2e8f0;
+      font-weight: 700;
+      color: var(--ink);
+    }
+    .two-col {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin: 6px 0;
+    }
+    .mini-card {
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 7px 9px;
+      font-size: 11.5px;
+    }
+    .mini-card strong { color: var(--ink); }
+    code {
+      background: #e2e8f0;
+      padding: 1px 4px;
+      border-radius: 3px;
+      font-family: "Consolas", "Courier New", monospace;
+      font-size: 11px;
+    }
+    .formula-box code {
+      background: transparent;
+      padding: 0;
+      color: inherit;
+    }
+    a { color: var(--accent); text-decoration: underline; word-break: break-all; }
+    .page-footer {
+      border-top: 1px solid var(--border);
+      padding-top: 6px;
+      margin-top: 8px;
+      display: flex;
+      justify-content: space-between;
+      font-size: 10.5px;
+      color: var(--muted);
+    }
+    @media (max-width: 760px) {
+      .doc-title {
+        white-space: normal;
+        font-size: 16px;
+      }
+      .doc-header { flex-wrap: wrap; }
+      .two-col { grid-template-columns: 1fr; }
+    }
+    @media print {
+      body { background: #fff; padding: 0; font-size: 12px; }
+      .page {
+        margin: 0;
+        border: none;
+        border-radius: 0;
+        box-shadow: none;
+        width: 100%;
+        min-height: 285mm;
+        padding: 10mm 12mm;
+      }
+      .doc-title {
+        font-size: 17px;
+        white-space: nowrap;
+      }
+    }
+  </style>
+</head>
+<body>
+
+<!-- ==================== PAGE 1 ==================== -->
+<section class="page">
+  <div>
+    <div class="doc-header">
+      <div>
+        <div class="doc-title">放送エリア電界強度シミュレータ 3D 取扱説明書</div>
+        <div class="doc-sub">3D DEM地形・4アンテナ物理空間位相差パターン・第1フレネルゾーン・ITU-R P.526 回折稜線対応版</div>
+      </div>
+      <div class="doc-badge">全3ページ構成</div>
+    </div>
+
+    <h2>1. アプリケーションの概要</h2>
+    <p>
+      本アプリケーションは、地上デジタルテレビ放送（UHF帯）の送信所・中継局から放射される電波の<strong>3次元指向性パターン</strong>、<strong>地形による回折・フレネルクリアランス</strong>、および<strong>360°サービスエリア分布</strong>を、ブラウザ上のインタラクティブな3D空間でリアルタイムに計算・可視化するWebシミュレータです。一般社団法人放送サービス高度化推進協会（A-PAB）の「放送エリアのめやす」では放送区域（≥60 dBμV/m）の外側となるため<strong>表示されないエリア（県境越えのスピルオーバー地域や中・弱電界域など）の電界強度推定</strong>を主な目的としつつ、3D表示によって「どの尾根が電波を遮っているか」「給電位相を変えるとメインローブやヌルがどの方向へ動くか」を直感的に検証できます。
+    </p>
+
+    <h2>2. 3D画面構成（4ゾーンHUD）と基本操作</h2>
+    <ol>
+      <li><strong>トップバー（画面上部）：送信所切替・ビュー切替・カメラ操作</strong><br>
+        「十王中継局 (7波)」「スカイツリー (8波)」およびチャンネルを選択すると、該当エリアの国土地理院DEM地形と送信諸元が自動読込されます。右側のボタンで<strong>ビュー切替（3D / 2D+3D分割 / 2D）</strong>、<strong>カメラプリセット（俯瞰・送信所・地点）</strong>、および画面を広く使うための<strong>HUD一括収納（ショートカット <code>H</code> キー）</strong>を操作できます。</li>
+      <li><strong>左コントロール・ドロワー＆コンパクトレール（画面左側）</strong><br>
+        <strong>「レイヤー」</strong>（DEM地形・等高線(50m/200m)・3D放射パターン・第1フレネル・回折稜線・電界マップ重畳のON/OFF、標高誇張倍率 <code>k_z</code>、パターン半径・透過度、360°電界マップ計算）、<strong>「RF/位相」</strong>（電力基準モード［最大ERP固定／送信電力固定］・現在の実効最大ERP表示・指向性方式・水平半値幅 <code>φ₃dB</code>・前後比 <code>F/B</code>・垂直半値幅 <code>θ₃dB</code>・垂直チルト角・配置半径 <code>R</code>・全体方位オフセット・クラッタ損・等価地球半径 <code>k</code>・4アンテナ個別の位相/方位/重み/チルト/ビーム幅/F/B）、<strong>「6地点」</strong>（いわき市勿来・植田6地点の一覧比較）の3タブで構成されます。「✕」で畳むと省スペースなレールボタンになります。</li>
+      <li><strong>3Dオブジェクトクリック＆右インスペクタ（画面右側）</strong><br>
+        3D空間上の<strong>送信所タワー</strong>、<strong>検証地点ピン</strong>、<strong>回折稜線マーカー</strong>、または<strong>任意の3D地形</strong>をクリックすると近傍にクイックポップアップが開き、視点フォーカスや仮RX配置ができます。右インスペクタでは選択地点の推定電界強度、自由空間値、Deygout回折損、フレネルクリアランス比、およびTX–RX地形断面グラフを確認できます。</li>
+      <li><strong>ボトム・スイープバー（画面下部中央）</strong><br>
+        「アンテナ1 位相」または「全体方位」を選んで<strong>「▶ 再生」</strong>を押すと、給電位相や方位角を連続スイープしながら<strong>3D放射パターンの変形・3D地形上の電界ヒートマップ・6地点の電界強度</strong>をリアルタイム観察できます（手動スライダー操作時は自動停止）。<strong>「↺ 初期設定に戻す」</strong>を押すとスイープを停止し、指向性・位相を選択中チャンネルの初期設定値へ一括復帰します。</li>
+      <li><strong>3Dカメラ操作（マウス／タッチ）</strong><br>
+        左ドラッグで回転（オービット）、右ドラッグで平行移動（パン）、ホイールでズームします。カメラプリセット移動中にマウスを触ると即座に手動操作へ切り替わります。</li>
+    </ol>
+
+    <h2>3. 3Dカラー凡例の見方（電界強度・フレネルクリアランス）</h2>
+    <div class="two-col">
+      <div>
+        <table>
+          <thead>
+            <tr>
+              <th style="width:42%;">電界強度 E</th>
+              <th style="width:22%;">色</th>
+              <th>受信目安</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>60 dBμV/m 以上</strong></td><td>赤</td><td>放送区域基準以上</td></tr>
+            <tr><td><strong>45 ～ 60 dBμV/m</strong></td><td>橙・黄・黄緑</td><td>良好〜中電界域</td></tr>
+            <tr><td><strong>35 ～ 45 dBμV/m</strong></td><td>緑・青緑</td><td>弱〜限界電界域</td></tr>
+            <tr><td><strong>35 dBμV/m 未満</strong></td><td>青</td><td>受信困難域</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div>
+        <table>
+          <thead>
+            <tr>
+              <th style="width:38%;">3D伝搬表示</th>
+              <th style="width:22%;">色</th>
+              <th>状態・意味</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>フレネル (クリア)</strong></td><td>シアン</td><td>最小F₁比 ≥ 60%</td></tr>
+            <tr><td><strong>フレネル (干渉)</strong></td><td>アンバー</td><td>0% ≤ 最小F₁比 &lt; 60%</td></tr>
+            <tr><td><strong>LOS遮蔽</strong></td><td>赤</td><td>見通し線遮蔽・回折域</td></tr>
+            <tr><td><strong>Deygout稜線</strong></td><td>橙 / 紫</td><td>主エッジ / 副エッジ</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="warn-box">
+      <div class="warn-title">⚠️ 免責事項・ご利用上の注意（必ずお読みください）</div>
+      <p style="margin-bottom:0; font-size:11.5px;">
+        本アプリによる電界強度・3D放射パターン・回折損の計算結果は、公開されている地形標高データ（DEM）と理論伝搬モデルに基づく<strong>「おおざっぱな目安」</strong>です。実際の受信環境における建築物・樹木・送電線等の局所的な遮蔽、地面や海面からの反射（マルチパス）、大気屈折率の季節・時間帯変動、受信アンテナや給電線の特性などにより実測値は大きく異なる場合があります。したがって、<strong>本アプリは算出された電界強度値や実際のテレビ受信可否を保証するものではありません。</strong>
+      </p>
+    </div>
+  </div>
+
+  <div class="page-footer">
+    <span>放送エリア電界強度シミュレータ 3D 取扱説明書</span>
+    <span>Page 1 / 3</span>
+  </div>
+</section>
+
+<!-- ==================== PAGE 2 ==================== -->
+<section class="page">
+  <div>
+    <div class="doc-header">
+      <div>
+        <div class="doc-title">4. 4アンテナ3D複素合成の原理と十王中継局の設定根拠</div>
+        <div class="doc-sub">物理空間位相差・3D放射パターンメッシュ生成および参照資料に基づくパラメータ設定</div>
+      </div>
+      <div class="doc-badge">アンテナ工学・3D可視化解説</div>
+    </div>
+
+    <h2>4.1 物理空間位相差と3次元複素振幅合成の原理</h2>
+    <p>
+      中継局の送信鉄塔では、複数の指向性アンテナ（双ループアンテナ等）を鉄塔周囲の半径 <strong>R（m）</strong> の円周上に配置し、分配器と同軸ケーブルで同時給電します。同一周波数で励振された各アンテナからの電波は、空間の遠方界で<strong>複素電界ベクトルとして干渉（強め合い・打ち消し合い）</strong>を起こします。本3D版では、方位角 φ に加え放射俯角 θ を含む3次元方向に対して各アンテナの寄与を複素合成しています。
+    </p>
+
+    <div class="formula-box">
+      <div class="comment">// アンテナ m（設置方位 φ_m、配置半径 R、重み w_m、給電位相 Δφ_feed,m）の3D複素電界寄与</div>
+      E_m(φ, θ) = w_m · G_H,m(φ) · G_V,m(θ) · exp[ j · ( Δφ_feed,m + (2πR / λ) · cos(φ - φ_m) · cos(θ) ) ]<br>
+      E_total(φ, θ) = Σ E_m(φ, θ) &nbsp;&nbsp;（m = 1 〜 4）
+    </div>
+
+    <ul>
+      <li><strong>空間位相差項 <code>(2πR / λ) · cos(φ - φ_m) · cos(θ)</code>：</strong>観測方向から見て手前のアンテナは行路が短く位相が進み、奥側のアンテナは位相が遅れます。波数 <code>k = 2π/λ</code> と配置半径 <code>R</code> によって物理的に決まる位相差です。</li>
+      <li><strong>給電位相差項 <code>Δφ_feed,m</code> とスイープ観察：</strong>給電位相を変化させると、空間位相差を打ち消して同相になる方向（メインローブ）と逆相で打ち消し合う方向（ヌル）が連続的に移動します。ボトムバーの「アンテナ1 位相」スイープを使うと、この干渉パターンのダイナミックな変化を3D立体形状と6地点電界値の両方で同時に観察できます。</li>
+      <li><strong>3D放射パターンメッシュ（仰角 -25°〜+25°・44分割）と色付け：</strong>方位 120分割 × 仰角 44分割（<code>-25°〜+25°</code>）の球面グリッドに対し、最大利得基準の相対利得を <code>-30 dB〜0 dB</code> で正規化し、最小コア半径 <code>0.08</code>（8%）を保持したうえで半径へマッピングしています（天頂・直下方向は未計算のため開口部が残ります）。低利得（青）→中利得（緑・黄）→高利得（赤）の頂点カラーで立体構造を直感的に読み取れます。</li>
+      <li><strong>電力基準モードの切替と現在の実効最大ERP表示：</strong>「RF/位相」タブの「電力基準モード」では、<strong>最大ERP固定（供給電力追従）</strong>と<strong>送信電力固定（位相変化で最大ERP増減）</strong>を切り替えられます。前者は指向性が変化しても最大放射方向のERPが常にプリセット定格値（例：200 W）となるよう供給電力を制御するモデル、後者はプリセット初期設定時の最大合成振幅 <code>E_max,ref</code> を基準として送信機出力を一定に保ち、位相変更に伴う最大振幅比の2乗 <code>(E_max / E_max,ref)²</code> に比例して実効最大ERP（および自由空間電界 <code>E_0</code>）が増減するモデルです。すぐ下の「現在の実効最大ERP」欄には、現在の有効ERP（W / kW）と定格基準からの増減（dB）がリアルタイム表示されます。</li>
+    </ul>
+
+    <h2>4.2 十王中継局のパラメータ設定根拠と妥当性</h2>
+    <p>
+      十王デジタルテレビ中継局（茨城県日立市十王町・石尊山）の送信諸元およびアンテナ指向性の初期設定は、以下の公開情報および放送エリアマップを参考にして決定しています。
+    </p>
+    <div class="card">
+      <ul style="margin-bottom:0;">
+        <li><strong>送信局諸元・アンテナ設置形態の参考資料：</strong>放送送信所情報サイト「491MHz.net」十王中継局解説記事<br>
+          <a href="https://491mhz.net/soushinjo/ibaraki/juuou_DTV.html" target="_blank">https://491mhz.net/soushinjo/ibaraki/juuou_DTV.html</a>
+          （物理ch、出力 10W、ERP 170W〜200W、北北東・東南東指向性）</li>
+        <li><strong>サービスエリア形状の比較参照資料：</strong>A-PAB「放送エリアのめやす」
+          <a href="https://tv-area.jp/" target="_blank">https://tv-area.jp/</a><br>
+          <span style="font-size:10.5px; color:var(--muted);">※検索欄に「茨城県日立市十王町」と入力し、ズームレベル6以上まで拡大すると「十王中継局」が表示されます。</span></li>
+      </ul>
+    </div>
+
+    <h3>十王中継局の初期設定値とその意味</h3>
+    <table>
+      <thead>
+        <tr>
+          <th style="width:24%;">パラメータ</th>
+          <th style="width:26%;">初期設定値</th>
+          <th>物理的・設計的な意図</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>アンテナ配置半径 R</strong></td>
+          <td><code>0.25 m</code>（約 0.56 λ）</td>
+          <td>小規模中継局の鋼管柱・鉄塔への双ループマウント寸法を想定。前方の過剰な干渉ヌルを防ぎつつ、後方のリアルなサイドローブを再現します。</td>
+        </tr>
+        <tr>
+          <td><strong>アンテナ 1（北北東）</strong></td>
+          <td>方位 <code>40°</code> / 重み <code>1.000</code><br>位相 <code>90°</code> / チルト <code>2.2°</code></td>
+          <td>北茨城市・県境方面への主ビーム。給電位相 <code>90°</code> により空間位相差と整合し、<strong>北茨城方向（方位 25°〜35°付近）が最大放射方向</strong>となります。</td>
+        </tr>
+        <tr>
+          <td><strong>アンテナ 2（東南東）</strong></td>
+          <td>方位 <code>130°</code> / 重み <code>0.708</code><br>位相 <code>0°</code> / チルト <code>2.2°</code></td>
+          <td>日立市中心部・沿岸南側をカバーする第2ビーム（重み 0.708 は電力比で -3 dB 相当）。</td>
+        </tr>
+        <tr>
+          <td><strong>アンテナ 3・4（西側）</strong></td>
+          <td>方位 <code>220° / 310°</code><br>重み <code>0</code>（非励振）</td>
+          <td>西側の阿武隈高地への不要輻射を抑える2面構成を再現（重みを入力すれば4面合成の実験も可能です）。</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <p style="margin-top:5px;">
+      <strong>【エリア一致度に関する見解】</strong>上記設定による強電界域（≥60 dBμV/m）の広がりは、A-PAB「放送エリアのめやす」における十王中継局の放送区域（北側は北茨城市平潟付近、南側は日立市沿岸部、西側山間部は急減衰）と細部の差異はあるものの、全体の傾向・到達範囲として概ね妥当であると判断し標準設定としています。
+    </p>
+  </div>
+
+  <div class="page-footer">
+    <span>放送エリア電界強度シミュレータ 3D 取扱説明書</span>
+    <span>Page 2 / 3</span>
+  </div>
+</section>
+
+<!-- ==================== PAGE 3 ==================== -->
+<section class="page">
+  <div>
+    <div class="doc-header">
+      <div>
+        <div class="doc-title">5. 3D地形・フレネル・Deygout回折モデルとA-PAB方式との違い</div>
+        <div class="doc-sub">DEM座標変換・標高誇張同期・伝搬計算アルゴリズムおよび総務省基準との比較</div>
+      </div>
+      <div class="doc-badge">3D地形・伝搬計算解説</div>
+    </div>
+
+    <h2>5.1 3D DEM地形・等高線シェーダと標高誇張倍率の同期</h2>
+    <p>
+      国土地理院の数値標高モデル（<code>dem_png</code> タイル）から24bit RGB値を標高（m）へデコードし、<code>128 × 128</code> のローカル地形グリッドを構築します。任意地点の標高は隣接4格子点の<strong>バイリニア補間</strong>で連続取得し、右手系ローカル直交座標（東 <code>+X</code>、上 <code>+Y</code>、北 <code>-Z</code>）へ変換しています。陸地は電界強度や3D放射パターンの色と競合しない<strong>無彩色ダークスレート系</strong>（海面は濃紺）とし、GLSLシェーダで<strong>主曲線（50m間隔）</strong>およびやや太めの<strong>計曲線（200m間隔・標高ラベル付き）</strong>をシャープに描画します（ヒートマップ重畳時も維持）。
+    </p>
+    <div class="mini-card" style="margin-bottom:6px;">
+      <strong>標高誇張倍率 <code>k_z</code>（1.0x〜5.0x）の設計方針：</strong>実スケール（<code>1.0x</code>）では山稜が平たく見えるため初期値 <code>2.5x</code> で強調しています。<code>k_z</code> を変更すると、<strong>DEM地形・等高線ラベル・送信塔・検証地点ピン・見通し線・第1フレネルゾーン・Deygout回折稜線</strong>の高さが一括同期され、見た目の交差位置と遮蔽判定の整合を保ちます。一方、<strong>4アンテナ3D放射パターン</strong>は独立スケールで描画し、縦歪みを防いでいます。
+    </div>
+
+    <h2>5.2 電界強度計算式・第1フレネルゾーン・Deygout回折稜線</h2>
+    <div class="formula-box">
+      <div class="comment">// 1. 推定受信電界強度 E [dBμV/m] および 自由空間電界強度 E_0（半波長ダイポール基準）</div>
+      E = E_0 - L_diff - L_horiz - L_vert - L_clutter , &nbsp; E_0 = 106.92 + 10·log10(ERP_kW) - 20·log10(d_km)<br><br>
+      <div class="comment">// 2. 地球曲率バルジ Δh_curv、第1フレネル半径 F_1、および Deygoutナイフエッジ回折損 L(ν)</div>
+      Δh_curv = (d_1 · d_2) / (2 · k · R_0) , &nbsp;&nbsp; F_1 = √( λ · d_1 · d_2 / (d_1 + d_2) )<br>
+      ν = h · √( 2 · (d_1 + d_2) / (λ · d_1 · d_2) ) , &nbsp;&nbsp; L(ν) = 6.9 + 20·log10( √((ν - 0.1)^2 + 1) + ν - 0.1 )
+    </div>
+
+    <ul>
+      <li><strong>第1フレネルゾーンの3D包絡面と遮蔽判定：</strong>送信点—受信点間の各断面で半径 <code>F_1</code> の回転楕円体メッシュを生成し、地形＋地球曲率バルジとの最小クリアランス比（<code>η = (H_los - H_eff) / F_1</code>）に応じて、<strong>シアン（60%以上クリア）</strong>・<strong>アンバー（一部干渉）</strong>・<strong>赤（LOS遮蔽）</strong>の3段階で自動色分けします。</li>
+      <li><strong>Deygout多重回折稜線の3Dハイライト：</strong>ITU-R P.526（Deygout法）で特定した最大寄与の<strong>主回折エッジ（橙）</strong>と左右区間の<strong>副回折エッジ（紫）</strong>を3D空間座標へ逆写像し、伝搬パスに直交する尾根ハイライト線・垂直ドロップライン・クリック可能なエッジ球として描画します。これにより「どの山稜が何dBの回折損を生んでいるか」を立体的に特定できます。</li>
+      <li><strong>リアルタイム電界ヒートマップ連動と2D/3D状態同期：</strong>初回演算時に地形回折損・クラッタ反映済みのベース電界と有効放射俯角をキャッシュし、方位 720 × 俯角 160（<code>-10°〜+30°</code>、<code>0.25°</code> 刻み）の指向性ルックアップテーブル（LUT）と組み合わせることで、<strong>位相・ビーム幅変更やスイープ再生中も3D地形上の電界ヒートマップおよび放送区域面積（≥60 dBμV/m）がリアルタイムに変化</strong>し、2D（Leaflet地図）とも同期されます。</li>
+    </ul>
+
+    <h2>5.3 A-PAB（総務省基準）方式との違い</h2>
+    <table>
+      <thead>
+        <tr>
+          <th style="width:20%;">比較項目</th>
+          <th style="width:40%;">本アプリ（3D版）の計算方式</th>
+          <th style="width:40%;">A-PAB（総務省基準）方式</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>回折・伝搬モデル</strong></td>
+          <td><strong>ITU-R P.526（Deygout多重ナイフエッジ回折）</strong><br>最大3つの主要エッジを自動抽出し、3D稜線として可視化しながら連続計算します。</td>
+          <td><strong>総務省基準の地形プロファイル法</strong><br>見通し内・回折域・散乱域の区分に応じた標準伝搬曲線および補正式を使用します。</td>
+        </tr>
+        <tr>
+          <td><strong>土地利用・クラッタ損</strong></td>
+          <td><strong>裸地標高（DEM）がベース</strong><br>必要に応じて手動のクラッタ損（0 / -4 / -8 dB / 距離別漸増）で建物・森林減衰を模擬します。</td>
+          <td><strong>国土数値情報の土地利用メッシュを反映</strong><br>都市部・密集市街地・森林等の地表面区分に応じた都市減衰量をメッシュ単位で自動加算します。</td>
+        </tr>
+        <tr>
+          <td><strong>アンテナ指向性</strong></td>
+          <td><strong>4アンテナ物理空間位相差・3D複素合成</strong><br>配置半径 R・給電位相・チルトを動的に変化させ、3D立体パターンとして検証できます。</td>
+          <td><strong>実測または設計確定済みの指向性データ</strong><br>送信局ごとのメーカー実測や免許申請に基づく確定した指向性テーブルを適用します。</td>
+        </tr>
+        <tr>
+          <td><strong>主な目的・強み</strong></td>
+          <td><strong>放送区域外の推定・立体的な伝搬要因分析</strong><br>位相スイープによる指向性変化や、尾根による回折・フレネル遮蔽の実験・教育用途に最適です。</td>
+          <td><strong>公式な放送区域判定・視聴者向け案内</strong><br>全国統一の基準地域メッシュ（約250m〜1km四方）による受信可能エリア表示を目的とします。</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="card" style="margin-top:6px;">
+      <strong>A-PABマップとの比較のコツ：</strong>平野部の市街地では建物損失によりA-PAB側の方がやや控えめな電界となる傾向があります。A-PABのエリア感に近づけて比較したい場合は、「RF/位相」タブのクラッタ損を<strong>「市街地（-4 dB）」</strong>に設定して360°電界マップを再計算することをおすすめします。
+    </div>
+  </div>
+
+  <div class="page-footer">
+    <span>放送エリア電界強度シミュレータ 3D 取扱説明書</span>
+    <span>Page 3 / 3</span>
+  </div>
+</section>
+
+</body>
+</html>

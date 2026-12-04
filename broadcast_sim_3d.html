@@ -1,0 +1,3143 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>放送エリア電界強度シミュレータ 3D（物理空間位相差・4ビーム・Deygout回折）</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --panel: rgba(15, 23, 42, 0.88);
+      --panel-solid: #111c32;
+      --border: rgba(51, 65, 85, 0.85);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --primary: #0284c7;
+      --primary-hover: #0369a1;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+      --ok: #22c55e;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Segoe UI", "Hiragino Kaku Gothic ProN", "Meiryo", sans-serif;
+      font-size: 12px;
+    }
+
+    /* ワークスペース（2D / 3D / 分割） */
+    #workspace {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: row;
+    }
+    #pane2d {
+      position: relative;
+      width: 46%;
+      height: 100%;
+      border-right: 1px solid var(--border);
+      display: none;
+      flex-shrink: 0;
+    }
+    #map2d { width: 100%; height: 100%; background: #0b1120; }
+    #pane3d {
+      position: relative;
+      flex: 1;
+      height: 100%;
+      min-width: 0;
+      overflow: hidden;
+    }
+    #canvas3d { width: 100%; height: 100%; display: block; }
+
+    #workspace[data-view="2d"] #pane2d { display: block; width: 100%; border-right: none; }
+    #workspace[data-view="2d"] #pane3d { display: none; }
+    #workspace[data-view="3d"] #pane2d { display: none; }
+    #workspace[data-view="3d"] #pane3d { display: block; width: 100%; }
+    #workspace[data-view="split"] #pane2d { display: block; width: 44%; }
+    #workspace[data-view="split"] #pane3d { display: block; flex: 1; }
+
+    /* HUD 共通 */
+    .hud-layer {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 1200;
+    }
+    .hud-box {
+      pointer-events: auto;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(8px);
+      border-radius: 8px;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+    }
+
+    /* A. トップバー */
+    #topBar {
+      position: fixed;
+      top: 10px;
+      left: 10px;
+      right: 10px;
+      height: 44px;
+      padding: 0 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      z-index: 1300;
+    }
+    .top-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+    .app-title {
+      font-weight: 800;
+      font-size: 13px;
+      white-space: nowrap;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .badge-3d {
+      background: linear-gradient(135deg, #0284c7, #38bdf8);
+      color: #fff;
+      font-size: 10px;
+      font-weight: 800;
+      padding: 2px 6px;
+      border-radius: 4px;
+    }
+    .seg-group {
+      display: inline-flex;
+      background: rgba(2, 6, 23, 0.75);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 2px;
+      gap: 2px;
+    }
+    .seg-btn {
+      background: transparent;
+      color: var(--muted);
+      border: none;
+      padding: 4px 8px;
+      border-radius: 4px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: 0.15s;
+    }
+    .seg-btn:hover { color: var(--text); }
+    .seg-btn.active, .seg-btn[aria-pressed="true"] {
+      background: var(--primary);
+      color: #fff;
+    }
+    .hud-btn {
+      background: rgba(30, 41, 59, 0.85);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 4px 8px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: 0.15s;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .hud-btn:hover:not(:disabled) {
+      border-color: var(--accent);
+      color: #e0f2fe;
+    }
+    .hud-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .hud-btn.primary {
+      background: var(--primary);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    .hud-btn.primary:hover:not(:disabled) { background: var(--primary-hover); }
+    .hud-select {
+      background: rgba(15, 23, 42, 0.95);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 4px 7px;
+      font-size: 11px;
+      font-weight: 600;
+      max-width: 240px;
+    }
+
+    /* Clean View (HUD完全収納時) */
+    #btnRestoreHud {
+      position: fixed;
+      top: 10px;
+      right: 10px;
+      z-index: 1400;
+      display: none;
+    }
+    body.hud-hidden #topBar,
+    body.hud-hidden #leftRail,
+    body.hud-hidden #leftDrawer,
+    body.hud-hidden #rightInspector,
+    body.hud-hidden #bottomSweepBar,
+    body.hud-hidden #legend3d,
+    body.hud-hidden #statusToast {
+      display: none !important;
+    }
+    body.hud-hidden #btnRestoreHud { display: inline-flex; }
+
+    /* B. 左レール & ドロワー */
+    #leftRail {
+      position: fixed;
+      top: 64px;
+      left: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      z-index: 1250;
+    }
+    .rail-pill {
+      pointer-events: auto;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 6px;
+      padding: 6px 10px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      backdrop-filter: blur(8px);
+      text-align: left;
+      transition: 0.15s;
+    }
+    .rail-pill:hover, .rail-pill.active {
+      border-color: var(--accent);
+      background: rgba(2, 132, 199, 0.35);
+      color: #fff;
+    }
+
+    #leftDrawer {
+      position: fixed;
+      top: 64px;
+      left: 10px;
+      bottom: 62px;
+      width: 315px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      z-index: 1260;
+      transition: transform 0.2s ease, opacity 0.2s ease;
+    }
+    #leftDrawer.collapsed {
+      transform: translateX(-340px);
+      opacity: 0;
+      pointer-events: none;
+    }
+    .drawer-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(2, 6, 23, 0.5);
+    }
+    .drawer-tabs {
+      display: flex;
+      gap: 4px;
+    }
+    .drawer-tab {
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid transparent;
+      border-radius: 5px;
+      padding: 4px 8px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .drawer-tab.active {
+      background: rgba(56, 189, 248, 0.2);
+      border-color: rgba(56, 189, 248, 0.5);
+      color: #e0f2fe;
+    }
+    .drawer-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .tab-pane { display: none; flex-direction: column; gap: 9px; }
+    .tab-pane.active { display: flex; }
+
+    /* C. 右インスペクタ */
+    #rightInspector {
+      position: fixed;
+      top: 64px;
+      right: 10px;
+      width: 310px;
+      max-height: calc(100vh - 135px);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      z-index: 1260;
+      transition: transform 0.2s ease, opacity 0.2s ease;
+    }
+    #rightInspector.collapsed {
+      transform: translateX(340px);
+      opacity: 0;
+      pointer-events: none;
+    }
+    .insp-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(2, 6, 23, 0.55);
+      gap: 6px;
+    }
+    .insp-title {
+      font-weight: 800;
+      font-size: 12px;
+      color: var(--accent);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .insp-body {
+      padding: 10px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    /* フローティングポップアップ */
+    #floatingPopup {
+      position: fixed;
+      z-index: 1350;
+      width: 248px;
+      padding: 9px 10px;
+      display: none;
+      flex-direction: column;
+      gap: 6px;
+    }
+    #floatingPopup.visible { display: flex; }
+    .popup-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 4px;
+    }
+    .popup-title { font-weight: 800; font-size: 11.5px; color: #e0f2fe; }
+    .popup-meta { font-size: 10.5px; color: var(--muted); line-height: 1.4; }
+    .popup-actions { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 2px; }
+
+    /* D. ボトム・スイープバー */
+    #bottomSweepBar {
+      position: fixed;
+      bottom: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      height: 40px;
+      padding: 0 12px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      z-index: 1280;
+      max-width: calc(100vw - 24px);
+    }
+    .sweep-val {
+      font-variant-numeric: tabular-nums;
+      font-weight: 800;
+      color: var(--accent);
+      min-width: 56px;
+      text-align: right;
+    }
+
+    /* 凡例 & ステータス */
+    #legend3d {
+      position: fixed;
+      bottom: 58px;
+      right: 10px;
+      padding: 7px 9px;
+      font-size: 10px;
+      z-index: 1220;
+    }
+    .legend-row { display: flex; align-items: center; gap: 6px; margin-top: 2px; }
+    .swatch { width: 12px; height: 9px; border-radius: 2px; border: 1px solid rgba(255,255,255,0.3); }
+
+    #statusToast {
+      position: fixed;
+      bottom: 12px;
+      left: 10px;
+      padding: 5px 10px;
+      font-size: 10.5px;
+      color: #cbd5e1;
+      z-index: 1240;
+      max-width: 290px;
+    }
+
+    /* フォーム部品 */
+    .sec-head {
+      font-size: 10.5px;
+      font-weight: 800;
+      color: var(--accent);
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 3px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .ctrl-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 11px;
+    }
+    .ctrl-row label { color: var(--muted); white-space: nowrap; }
+    .ctrl-row input[type="range"] { flex: 1; accent-color: var(--accent); }
+    .ctrl-val {
+      font-variant-numeric: tabular-nums;
+      font-weight: 700;
+      color: var(--text);
+      min-width: 44px;
+      text-align: right;
+    }
+    .check-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 5px 8px;
+    }
+    .chk-item {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11px;
+      cursor: pointer;
+    }
+    .ant-card {
+      background: rgba(2, 6, 23, 0.55);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .ant-card-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 10.5px;
+      font-weight: 800;
+    }
+    .mini-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 4px;
+    }
+    .mini-field {
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+    }
+    .mini-field span { font-size: 9px; color: var(--muted); }
+    .mini-field input {
+      width: 100%;
+      background: #0b1120;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 2.5px 4px;
+      font-size: 10.5px;
+      font-variant-numeric: tabular-nums;
+    }
+    .site-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 10.5px;
+    }
+    .site-table th {
+      text-align: left;
+      color: var(--muted);
+      font-size: 9.5px;
+      padding: 3px 4px;
+      border-bottom: 1px solid var(--border);
+    }
+    .site-table th.num, .site-table td.num {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .site-table tr.site-row {
+      cursor: pointer;
+      transition: 0.12s;
+    }
+    .site-table tr.site-row:hover { background: rgba(56, 189, 248, 0.14); }
+    .site-table tr.site-row.active { background: rgba(56, 189, 248, 0.25); }
+    .site-table td {
+      padding: 5px 4px;
+      border-bottom: 1px solid rgba(51, 65, 85, 0.4);
+    }
+    .dot {
+      display: inline-block;
+      width: 7px; height: 7px;
+      border-radius: 50%;
+      margin-right: 4px;
+    }
+    .metric-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+    .metric-box {
+      background: rgba(2, 6, 23, 0.65);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 8px;
+    }
+    .metric-box.wide { grid-column: 1 / -1; }
+    .m-label { font-size: 9.5px; color: var(--muted); }
+    .m-val { font-size: 14px; font-weight: 800; font-variant-numeric: tabular-nums; margin-top: 1px; }
+    .m-sub { font-size: 9.5px; color: var(--muted); margin-top: 2px; }
+    .pill {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 700;
+      margin-top: 3px;
+    }
+    #miniProfileCanvas {
+      width: 100%;
+      height: 118px;
+      background: #020617;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      display: block;
+    }
+    .progress-track {
+      width: 100%;
+      height: 5px;
+      background: #1e293b;
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .progress-bar {
+      width: 0%;
+      height: 100%;
+      background: linear-gradient(90deg, #38bdf8, #4ade80, #fbbf24, #f87171);
+      transition: width 0.15s;
+    }
+
+    @media (max-width: 960px) {
+      #workspace[data-view="split"] { flex-direction: column; }
+      #workspace[data-view="split"] #pane2d { width: 100%; height: 44%; border-right: none; border-bottom: 1px solid var(--border); }
+      #workspace[data-view="split"] #pane3d { width: 100%; height: 56%; }
+      #topBar { height: auto; flex-wrap: wrap; padding: 6px 8px; }
+      #leftDrawer { width: min(300px, calc(100vw - 20px)); top: 96px; }
+      #rightInspector { width: min(300px, calc(100vw - 20px)); top: 96px; }
+      #leftRail { top: 96px; }
+      .app-title span.hide-sm { display: none; }
+      #legend3d { display: none; }
+    }
+  </style>
+</head>
+<body>
+
+<div id="workspace" data-view="3d">
+  <div id="pane2d">
+    <div id="map2d"></div>
+  </div>
+  <div id="pane3d">
+    <div id="canvas3d"></div>
+  </div>
+</div>
+
+<!-- HUD レイヤー -->
+<div class="hud-layer">
+  <!-- Clean View 復帰ボタン -->
+  <button id="btnRestoreHud" class="hud-btn primary" type="button" title="HUDを再表示 (H)">HUD表示 (H)</button>
+
+  <!-- A. トップバー -->
+  <header id="topBar" class="hud-box">
+    <div class="top-group">
+      <div class="app-title">
+        <span class="badge-3d">3D</span>
+        <span class="hide-sm">放送エリア電界強度シミュレータ</span>
+      </div>
+      <div class="seg-group" aria-label="送信所グループ">
+        <button id="btnSiteJuo" class="seg-btn active" type="button">十王中継局</button>
+        <button id="btnSiteSkytree" class="seg-btn" type="button">スカイツリー</button>
+      </div>
+      <select id="selPreset" class="hud-select" aria-label="チャンネル選択"></select>
+    </div>
+
+    <div class="top-group">
+      <div class="seg-group" aria-label="ビュー切替">
+        <button id="btnView3d" class="seg-btn active" type="button" aria-pressed="true">3D</button>
+        <button id="btnViewSplit" class="seg-btn" type="button" aria-pressed="false">2D+3D</button>
+        <button id="btnView2d" class="seg-btn" type="button" aria-pressed="false">2D</button>
+      </div>
+      <div class="seg-group" aria-label="カメラプリセット">
+        <button id="btnCamOverview" class="seg-btn" type="button" title="全体俯瞰">俯瞰</button>
+        <button id="btnCamTx" class="seg-btn" type="button" title="送信所・放射パターン視点">送信所</button>
+        <button id="btnCamSite" class="seg-btn" type="button" title="選択地点フォーカス">地点</button>
+      </div>
+      <button id="btnToggleInspector" class="hud-btn" type="button" title="右インスペクタ開閉">詳細</button>
+      <button id="btnHideHud" class="hud-btn" type="button" title="HUDを隠す (H)">隠す</button>
+      <a href="manual_3d.html" class="hud-btn" target="_blank" rel="noopener">取説</a>
+    </div>
+  </header>
+
+  <!-- B-1. 左コンパクトレール（ドロワー収納時に表示） -->
+  <div id="leftRail">
+    <button class="rail-pill" data-open-tab="layers" type="button">▶ レイヤー</button>
+    <button class="rail-pill" data-open-tab="rf" type="button">▶ RF / 4アンテナ</button>
+    <button class="rail-pill" data-open-tab="sites" type="button">▶ 6地点比較</button>
+  </div>
+
+  <!-- B-2. 左コントロール・ドロワー -->
+  <aside id="leftDrawer" class="hud-box">
+    <div class="drawer-header">
+      <div class="drawer-tabs">
+        <button class="drawer-tab active" data-tab="layers" type="button">レイヤー</button>
+        <button class="drawer-tab" data-tab="rf" type="button">RF/位相</button>
+        <button class="drawer-tab" data-tab="sites" type="button">6地点</button>
+      </div>
+      <button id="btnCloseDrawer" class="hud-btn" type="button" title="ドロワーを畳む">✕</button>
+    </div>
+
+    <div class="drawer-body">
+      <!-- タブ1: レイヤー & 地形 -->
+      <div class="tab-pane active" id="tab-layers">
+        <div class="sec-head"><span>3D表示レイヤー</span></div>
+        <div class="check-grid">
+          <label class="chk-item"><input type="checkbox" id="chkTerrain" checked /> DEM地形</label>
+          <label class="chk-item"><input type="checkbox" id="chkPattern3d" checked /> 3D放射パターン</label>
+          <label class="chk-item"><input type="checkbox" id="chkFresnel" checked /> 第1フレネル</label>
+          <label class="chk-item"><input type="checkbox" id="chkDiffraction" checked /> 回折稜線</label>
+          <label class="chk-item"><input type="checkbox" id="chkHeatmap3d" checked /> 電界マップ重畳</label>
+          <label class="chk-item"><input type="checkbox" id="chkMarkers" checked /> 地点マーカー</label>
+          <label class="chk-item"><input type="checkbox" id="chkContours" checked /> 等高線 (50m/200m)</label>
+        </div>
+
+        <div class="sec-head"><span>地形・3Dパターン表示調整</span></div>
+        <div class="ctrl-row">
+          <label for="rngKz">標高誇張 k_z</label>
+          <input type="range" id="rngKz" min="1.0" max="5.0" step="0.1" value="2.5" />
+          <span class="ctrl-val" id="valKz">2.5x</span>
+        </div>
+        <div class="ctrl-row">
+          <label for="rngPatScale">パターン半径</label>
+          <input type="range" id="rngPatScale" min="1000" max="18000" step="500" value="6500" />
+          <span class="ctrl-val" id="valPatScale">6.5km</span>
+        </div>
+        <div class="ctrl-row">
+          <label for="rngPatOpacity">パターン透過</label>
+          <input type="range" id="rngPatOpacity" min="0.15" max="0.95" step="0.05" value="0.62" />
+          <span class="ctrl-val" id="valPatOpacity">62%</span>
+        </div>
+        <div class="ctrl-row">
+          <label for="rngFresnelScale">フレネル倍率</label>
+          <input type="range" id="rngFresnelScale" min="1.0" max="8.0" step="0.5" value="2.5" />
+          <span class="ctrl-val" id="valFresnelScale">2.5x</span>
+        </div>
+
+        <div class="sec-head"><span>360°電界ヒートマップ（地形重畳）</span></div>
+        <div class="ctrl-row">
+          <label for="selAreaRadius">解析半径</label>
+          <select id="selAreaRadius" class="hud-select" style="flex:1;">
+            <option value="25">25 km</option>
+            <option value="45" selected>45 km（十王〜いわき）</option>
+            <option value="80">80 km</option>
+            <option value="180">180 km（スカイツリー）</option>
+          </select>
+        </div>
+        <div class="ctrl-row">
+          <label for="selAreaRes">方位分解能</label>
+          <select id="selAreaRes" class="hud-select" style="flex:1;">
+            <option value="180">180方位（高速）</option>
+            <option value="360" selected>360方位（標準）</option>
+            <option value="720">720方位（高精細）</option>
+          </select>
+        </div>
+        <button id="btnCalcArea3d" class="hud-btn primary" type="button" style="justify-content:center; padding:7px;">
+          360°電界マップ計算＆3D地形へ重畳
+        </button>
+        <div class="progress-track"><div id="areaProgBar" class="progress-bar"></div></div>
+        <div class="ctrl-row" style="font-size:10px; color:var(--muted);">
+          <span id="areaStatusLbl">待機中</span>
+          <span id="areaStatsLbl">≥60: -- km²</span>
+        </div>
+      </div>
+
+      <!-- タブ2: RF・4アンテナ位相 -->
+      <div class="tab-pane" id="tab-rf">
+        <div class="sec-head"><span>指向性・伝搬モデル</span></div>
+        <div class="ctrl-row">
+          <label for="selPowerMode">電力基準モード</label>
+          <select id="selPowerMode" class="hud-select" style="flex:1;">
+            <option value="fixed_max_erp" selected>最大ERP固定（供給電力追従・現行）</option>
+            <option value="fixed_tx_power">送信電力固定（位相変化で最大ERP増減）</option>
+          </select>
+        </div>
+        <div class="ctrl-row" style="background:rgba(2,6,23,0.45); border:1px solid var(--border); border-radius:5px; padding:4px 8px;">
+          <label>現在の実効最大ERP</label>
+          <span class="ctrl-val" id="valEffectiveErp" style="color:var(--accent); min-width:auto;">200 W (0.0 dB)</span>
+        </div>
+        <div class="ctrl-row">
+          <label for="selPatternMode">指向性方式</label>
+          <select id="selPatternMode" class="hud-select" style="flex:1;">
+            <option value="quad" selected>4アンテナ複素合成（空間位相差R）</option>
+            <option value="dual">2方向（双指向性・90°ペア）</option>
+            <option value="directional">単一指向性</option>
+            <option value="omni">無指向性（360°均一）</option>
+          </select>
+        </div>
+        <div class="mini-grid" style="grid-template-columns: 1fr 1fr; gap: 5px;">
+          <label class="mini-field"><span>水平半値幅 φ₃dB (°)</span><input type="number" id="inpHbw" value="90" step="5" min="15" max="360" /></label>
+          <label class="mini-field"><span>前後比 F/B (dB)</span><input type="number" id="inpFbRatio" value="14" step="1" min="0" max="40" /></label>
+          <label class="mini-field"><span>垂直半値幅 θ₃dB (°)</span><input type="number" id="inpVbw" value="12.0" step="0.5" min="1.0" max="40.0" /></label>
+          <label class="mini-field"><span>垂直チルト角 (°)</span><input type="number" id="inpTilt" value="2.2" step="0.1" min="-2.0" max="15.0" /></label>
+        </div>
+        <div class="ctrl-row">
+          <label for="rngArrayR">配置半径 R</label>
+          <input type="range" id="rngArrayR" min="0" max="2.0" step="0.05" value="0.25" />
+          <span class="ctrl-val" id="valArrayR">0.25m</span>
+        </div>
+        <div class="ctrl-row">
+          <label for="rngAzOffset">全体方位オフセット</label>
+          <input type="range" id="rngAzOffset" min="0" max="360" step="1" value="0" />
+          <span class="ctrl-val" id="valAzOffset">0°</span>
+        </div>
+        <div class="ctrl-row">
+          <label for="selClutter">クラッタ損</label>
+          <select id="selClutter" class="hud-select" style="flex:1;">
+            <option value="none" selected>郊外・見通し (0 dB)</option>
+            <option value="urban">市街地 (-4 dB)</option>
+            <option value="dense_urban">密集市街地・森林 (-8 dB)</option>
+            <option value="dist_grad">距離別漸増 (0〜-8 dB)</option>
+          </select>
+        </div>
+        <div class="ctrl-row">
+          <label for="selKFactor">等価地球半径 k</label>
+          <select id="selKFactor" class="hud-select" style="flex:1;">
+            <option value="1.0">k = 1.00 (真球)</option>
+            <option value="1.333333" selected>k = 4/3 (標準大気)</option>
+            <option value="2.0">k = 2.00 (準スーパー屈折)</option>
+            <option value="3.0">k = 3.00 (ダクト)</option>
+          </select>
+        </div>
+
+        <div class="sec-head"><span>4アンテナ個別設定（位相・重み・方位）</span></div>
+        <div id="quadCardsContainer" style="display:flex; flex-direction:column; gap:6px;"></div>
+      </div>
+
+      <!-- タブ3: 6地点比較 -->
+      <div class="tab-pane" id="tab-sites">
+        <div class="sec-head">
+          <span>いわき市 勿来・植田 6地点比較</span>
+          <span style="font-size:9.5px; color:var(--muted);">クリックで選択</span>
+        </div>
+        <table class="site-table">
+          <thead>
+            <tr>
+              <th>地点</th>
+              <th class="num">距離</th>
+              <th class="num">回折損</th>
+              <th class="num">電界</th>
+            </tr>
+          </thead>
+          <tbody id="siteTableBody">
+            <tr><td colspan="4" style="color:var(--muted);">DEM読込中...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </aside>
+
+  <!-- C. 右インスペクタ（選択オブジェクト詳細） -->
+  <aside id="rightInspector" class="hud-box">
+    <div class="insp-header">
+      <span class="insp-title" id="inspTitle">受信点インスペクタ</span>
+      <button id="btnCloseInspector" class="hud-btn" type="button">✕</button>
+    </div>
+    <div class="insp-body">
+      <div class="metric-grid">
+        <div class="metric-box wide">
+          <div class="m-label" id="inspSiteName">植田隣接・錦町（北側低地）</div>
+          <div class="m-val" id="inspField">-- dBμV/m</div>
+          <span class="pill" id="inspBadge">計算中...</span>
+        </div>
+        <div class="metric-box">
+          <div class="m-label">距離 / 方位角</div>
+          <div class="m-val" style="font-size:12.5px;" id="inspDist">-- km</div>
+          <div class="m-sub" id="inspAz">方位: --°</div>
+        </div>
+        <div class="metric-box">
+          <div class="m-label">自由空間 E₀</div>
+          <div class="m-val" style="font-size:12.5px;" id="inspE0">-- dBμV/m</div>
+          <div class="m-sub" id="inspClearance">F₁クリア: --</div>
+        </div>
+        <div class="metric-box">
+          <div class="m-label">Deygout回折損</div>
+          <div class="m-val" style="font-size:12.5px;" id="inspDiff">-- dB</div>
+          <div class="m-sub" id="inspEdges">エッジ: --</div>
+        </div>
+        <div class="metric-box">
+          <div class="m-label">指向性＋クラッタ</div>
+          <div class="m-val" style="font-size:12.5px;" id="inspDirLoss">-- dB</div>
+          <div class="m-sub" id="inspDep">俯角: --°</div>
+        </div>
+      </div>
+
+      <div class="sec-head"><span>TX–RX 地形断面・第1フレネル</span></div>
+      <canvas id="miniProfileCanvas"></canvas>
+
+      <div style="display:flex; gap:6px;">
+        <button id="btnFocusSelected" class="hud-btn primary" type="button" style="flex:1; justify-content:center;">地点へフォーカス</button>
+        <button id="btnFocusRidge" class="hud-btn" type="button" style="flex:1; justify-content:center;">主回折稜線へ</button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- 3Dオブジェクトクリック時のフローティングポップアップ -->
+  <div id="floatingPopup" class="hud-box">
+    <div class="popup-head">
+      <span class="popup-title" id="popupTitle">オブジェクト</span>
+      <button id="btnClosePopup" class="hud-btn" type="button" style="padding:1px 5px;">✕</button>
+    </div>
+    <div class="popup-meta" id="popupMeta"></div>
+    <div class="popup-actions" id="popupActions"></div>
+  </div>
+
+  <!-- D. ボトム・スイープバー -->
+  <div id="bottomSweepBar" class="hud-box">
+    <span style="font-weight:700; color:var(--muted); white-space:nowrap;">スイープ</span>
+    <select id="selSweepMode" class="hud-select">
+      <option value="none">オフ</option>
+      <option value="phase">アンテナ1 位相</option>
+      <option value="azimuth">全体方位</option>
+    </select>
+    <button id="btnSweepPlay" class="hud-btn primary" type="button">▶ 再生</button>
+    <button id="btnSweepStop" class="hud-btn" type="button">■ 停止</button>
+    <button id="btnSweepReset" class="hud-btn" type="button" title="指向性・位相を選択中チャンネルの初期設定へ戻す">↺ 初期設定に戻す</button>
+    <input type="range" id="rngSweepSpeed" min="0.5" max="4.0" step="0.5" value="1.5" style="width:70px; accent-color:var(--accent);" title="スイープ速度" />
+    <span class="sweep-val" id="valSweepAngle">0.0°</span>
+  </div>
+
+  <!-- 3D凡例 -->
+  <div id="legend3d" class="hud-box">
+    <div style="font-weight:800; color:var(--accent); margin-bottom:3px;">電界強度 E (dBμV/m)</div>
+    <div class="legend-row"><span class="swatch" style="background:#f87171;"></span>≥ 60 (放送区域基準)</div>
+    <div class="legend-row"><span class="swatch" style="background:#fb923c;"></span>55 – 60</div>
+    <div class="legend-row"><span class="swatch" style="background:#fbbf24;"></span>50 – 55</div>
+    <div class="legend-row"><span class="swatch" style="background:#a3e635;"></span>45 – 50</div>
+    <div class="legend-row"><span class="swatch" style="background:#4ade80;"></span>40 – 45</div>
+    <div class="legend-row"><span class="swatch" style="background:#38cbb8;"></span>35 – 40</div>
+    <div class="legend-row"><span class="swatch" style="background:#38bdf8;"></span>&lt; 35</div>
+  </div>
+
+  <!-- 左下ステータス -->
+  <div id="statusToast" class="hud-box">国土地理院DEMタイルを初期化中...</div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+/* ============================================================================
+ * 1. 定数・局プリセット・検証地点（既存 index.html と完全整合）
+ * ========================================================================== */
+const R0 = 6371000;
+const EARTH_RADIUS = 6378137.0;
+
+const FIELD_STEPS_5DB = [
+  { min: 60, color: '#f87171', rgba: [248, 113, 113, 225], badgeBg: 'rgba(248,113,113,0.18)', badgeColor: '#fca5a5', label: '放送区域基準以上 (≥60 dBμV/m)' },
+  { min: 55, color: '#fb923c', rgba: [251, 146, 60, 220],  badgeBg: 'rgba(251,146,60,0.18)',  badgeColor: '#fdba74', label: '強〜良好電界域 (55–60 dBμV/m)' },
+  { min: 50, color: '#fbbf24', rgba: [251, 191, 36, 218],  badgeBg: 'rgba(251,191,36,0.18)',  badgeColor: '#fde047', label: '良好〜中電界域 (50–55 dBμV/m)' },
+  { min: 45, color: '#a3e635', rgba: [163, 230, 53, 215],  badgeBg: 'rgba(163,230,53,0.18)',  badgeColor: '#bef264', label: '中電界域 (45–50 dBμV/m)' },
+  { min: 40, color: '#4ade80', rgba: [74, 222, 128, 215],  badgeBg: 'rgba(74,222,128,0.18)',  badgeColor: '#86efac', label: '中〜弱電界域 (40–45 dBμV/m)' },
+  { min: 35, color: '#38cbb8', rgba: [56, 203, 184, 215],  badgeBg: 'rgba(56,203,184,0.18)',  badgeColor: '#5eead4', label: '弱〜限界電界域 (35–40 dBμV/m)' },
+  { min: -Infinity, color: '#38bdf8', rgba: [56, 189, 248, 220], badgeBg: 'rgba(56,189,248,0.18)', badgeColor: '#7dd3fc', label: '弱電界・受信困難域 (<35 dBμV/m)' }
+];
+
+function getFieldColorStyle(eRx) {
+  for (const s of FIELD_STEPS_5DB) if (eRx >= s.min) return s;
+  return FIELD_STEPS_5DB[FIELD_STEPS_5DB.length - 1];
+}
+
+const JUO_COORD = { lat: 36.68360, lng: 140.65940 };
+const SKYTREE_COORD = { lat: 35.71006, lng: 139.81070 };
+
+const JUO_DEFAULT_QUAD = [
+  { az: 40,  w: 1.000, phaseDeg: 90, hbw: 90, fb: 14, tilt: 2.2, vbw: 12.0 },
+  { az: 130, w: 0.708, phaseDeg: 0,  hbw: 90, fb: 14, tilt: 2.2, vbw: 12.0 },
+  { az: 220, w: 0.000, phaseDeg: 0,  hbw: 90, fb: 14, tilt: 2.2, vbw: 12.0 },
+  { az: 310, w: 0.000, phaseDeg: 0,  hbw: 90, fb: 14, tilt: 2.2, vbw: 12.0 }
+];
+
+const IWAKI_SITES = [
+  { id: 'nakoso_sekita', name: '勿来・関田（駅前/海沿い）', lat: 36.88580, lng: 140.78520, rxH: 10 },
+  { id: 'nakoso_kubota', name: '勿来・窪田町（市街地）',   lat: 36.89480, lng: 140.77750, rxH: 10 },
+  { id: 'nakoso_sakai',  name: '勿来・酒井町（南側高台）', lat: 36.88120, lng: 140.76450, rxH: 10 },
+  { id: 'ueda_sta',      name: '植田・中央（JR植田駅周辺）', lat: 36.92050, lng: 140.79650, rxH: 10 },
+  { id: 'ueda_sanuka',   name: '植田・佐糠町（南東側高台）', lat: 36.91280, lng: 140.81250, rxH: 10 },
+  { id: 'ueda_nishiki',  name: '植田隣接・錦町（北側低地）', lat: 36.90650, lng: 140.79350, rxH: 10 }
+];
+
+const PRESETS = {
+  juo_nhk_g: { site: 'juo', remoteId: '1', name: 'NHK水戸総合（十王）', ch: 47, freq: 677.143, erp: 0.20, txH: 22, tx: JUO_COORD, pattern: 'quad', horizAz: 40, horizAz2: 130, secondBeamDb: 3.0, hbw: 90, fbRatio: 14, tilt: 2.2, vbw: 12.0, arrayRadiusM: 0.25, radiusKm: 45, quad: JUO_DEFAULT_QUAD },
+  juo_nhk_e: { site: 'juo', remoteId: '2', name: 'NHK東京Eテレ（十王）', ch: 39, freq: 629.143, erp: 0.20, txH: 22, tx: JUO_COORD, pattern: 'quad', horizAz: 40, horizAz2: 130, secondBeamDb: 3.0, hbw: 90, fbRatio: 14, tilt: 2.2, vbw: 12.0, arrayRadiusM: 0.25, radiusKm: 45, quad: JUO_DEFAULT_QUAD },
+  juo_ntv:   { site: 'juo', remoteId: '4', name: '日本テレビ（十王）', ch: 38, freq: 623.143, erp: 0.17, txH: 22, tx: JUO_COORD, pattern: 'quad', horizAz: 40, horizAz2: 130, secondBeamDb: 3.0, hbw: 90, fbRatio: 14, tilt: 2.2, vbw: 12.0, arrayRadiusM: 0.25, radiusKm: 45, quad: JUO_DEFAULT_QUAD },
+  juo_ex:    { site: 'juo', remoteId: '5', name: 'テレビ朝日（十王）', ch: 44, freq: 659.143, erp: 0.17, txH: 22, tx: JUO_COORD, pattern: 'quad', horizAz: 40, horizAz2: 130, secondBeamDb: 3.0, hbw: 90, fbRatio: 14, tilt: 2.2, vbw: 12.0, arrayRadiusM: 0.25, radiusKm: 45, quad: JUO_DEFAULT_QUAD },
+  juo_tbs:   { site: 'juo', remoteId: '6', name: 'TBSテレビ（十王）', ch: 41, freq: 641.143, erp: 0.17, txH: 22, tx: JUO_COORD, pattern: 'quad', horizAz: 40, horizAz2: 130, secondBeamDb: 3.0, hbw: 90, fbRatio: 14, tilt: 2.2, vbw: 12.0, arrayRadiusM: 0.25, radiusKm: 45, quad: JUO_DEFAULT_QUAD },
+  juo_tx:    { site: 'juo', remoteId: '7', name: 'テレビ東京（十王）', ch: 46, freq: 671.143, erp: 0.17, txH: 22, tx: JUO_COORD, pattern: 'quad', horizAz: 40, horizAz2: 130, secondBeamDb: 3.0, hbw: 90, fbRatio: 14, tilt: 2.2, vbw: 12.0, arrayRadiusM: 0.25, radiusKm: 45, quad: JUO_DEFAULT_QUAD },
+  juo_cx:    { site: 'juo', remoteId: '8', name: 'フジテレビ（十王）', ch: 35, freq: 605.143, erp: 0.17, txH: 22, tx: JUO_COORD, pattern: 'quad', horizAz: 40, horizAz2: 130, secondBeamDb: 3.0, hbw: 90, fbRatio: 14, tilt: 2.2, vbw: 12.0, arrayRadiusM: 0.25, radiusKm: 45, quad: JUO_DEFAULT_QUAD },
+  skytree_nhk_g: { site: 'skytree', remoteId: '1', name: 'NHK東京総合（スカイツリー）', ch: 27, freq: 557.143, erp: 68, txH: 595, tx: SKYTREE_COORD, pattern: 'omni', horizAz: 0, horizAz2: 90, secondBeamDb: 3.0, hbw: 360, fbRatio: 0, tilt: 1.0, vbw: 5.0, arrayRadiusM: 0.25, radiusKm: 180, quad: JUO_DEFAULT_QUAD },
+  skytree_nhk_e: { site: 'skytree', remoteId: '2', name: 'NHK東京Eテレ（スカイツリー）', ch: 26, freq: 551.143, erp: 68, txH: 595, tx: SKYTREE_COORD, pattern: 'omni', horizAz: 0, horizAz2: 90, secondBeamDb: 3.0, hbw: 360, fbRatio: 0, tilt: 1.0, vbw: 5.0, arrayRadiusM: 0.25, radiusKm: 180, quad: JUO_DEFAULT_QUAD },
+  skytree_ntv:   { site: 'skytree', remoteId: '4', name: '日本テレビ（スカイツリー）', ch: 25, freq: 545.143, erp: 69, txH: 580, tx: SKYTREE_COORD, pattern: 'omni', horizAz: 0, horizAz2: 90, secondBeamDb: 3.0, hbw: 360, fbRatio: 0, tilt: 1.0, vbw: 5.0, arrayRadiusM: 0.25, radiusKm: 180, quad: JUO_DEFAULT_QUAD },
+  skytree_ex:    { site: 'skytree', remoteId: '5', name: 'テレビ朝日（スカイツリー）', ch: 24, freq: 539.143, erp: 69, txH: 580, tx: SKYTREE_COORD, pattern: 'omni', horizAz: 0, horizAz2: 90, secondBeamDb: 3.0, hbw: 360, fbRatio: 0, tilt: 1.0, vbw: 5.0, arrayRadiusM: 0.25, radiusKm: 180, quad: JUO_DEFAULT_QUAD },
+  skytree_tbs:   { site: 'skytree', remoteId: '6', name: 'TBSテレビ（スカイツリー）', ch: 22, freq: 527.143, erp: 68, txH: 570, tx: SKYTREE_COORD, pattern: 'omni', horizAz: 0, horizAz2: 90, secondBeamDb: 3.0, hbw: 360, fbRatio: 0, tilt: 1.0, vbw: 5.0, arrayRadiusM: 0.25, radiusKm: 180, quad: JUO_DEFAULT_QUAD },
+  skytree_tx:    { site: 'skytree', remoteId: '7', name: 'テレビ東京（スカイツリー）', ch: 23, freq: 533.143, erp: 68, txH: 570, tx: SKYTREE_COORD, pattern: 'omni', horizAz: 0, horizAz2: 90, secondBeamDb: 3.0, hbw: 360, fbRatio: 0, tilt: 1.0, vbw: 5.0, arrayRadiusM: 0.25, radiusKm: 180, quad: JUO_DEFAULT_QUAD },
+  skytree_cx:    { site: 'skytree', remoteId: '8', name: 'フジテレビ（スカイツリー）', ch: 21, freq: 521.143, erp: 68, txH: 565, tx: SKYTREE_COORD, pattern: 'omni', horizAz: 0, horizAz2: 90, secondBeamDb: 3.0, hbw: 360, fbRatio: 0, tilt: 1.0, vbw: 5.0, arrayRadiusM: 0.25, radiusKm: 180, quad: JUO_DEFAULT_QUAD },
+  skytree_mx:    { site: 'skytree', remoteId: '9', name: 'TOKYO MX（スカイツリー）', ch: 16, freq: 491.143, erp: 11.5, txH: 495, tx: SKYTREE_COORD, pattern: 'directional', horizAz: 255, horizAz2: 345, secondBeamDb: 3.0, hbw: 130, fbRatio: 14, tilt: 1.2, vbw: 5.5, arrayRadiusM: 0.25, radiusKm: 180, quad: JUO_DEFAULT_QUAD }
+};
+
+/* ============================================================================
+ * 2. DEMタイル取得・測地・RF・Deygout回折エンジン
+ * ========================================================================== */
+const tileCache = new Map();
+
+function latLonToTilePixel(lat, lon, z) {
+  const n = Math.pow(2, z);
+  const xFloat = ((lon + 180) / 360) * n;
+  const latRad = (lat * Math.PI) / 180;
+  const yFloat = ((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * n;
+  const tx = Math.floor(xFloat);
+  const ty = Math.floor(yFloat);
+  const px = Math.min(255, Math.max(0, Math.floor((xFloat - tx) * 256)));
+  const py = Math.min(255, Math.max(0, Math.floor((yFloat - ty) * 256)));
+  return { tx, ty, px, py };
+}
+
+function fetchDemTile(z, x, y) {
+  const key = `${z}/${x}/${y}`;
+  if (tileCache.has(key)) return tileCache.get(key);
+  const promise = new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'Anonymous';
+    img.onload = () => {
+      const cvs = document.createElement('canvas');
+      cvs.width = 256; cvs.height = 256;
+      const ctx = cvs.getContext('2d');
+      ctx.drawImage(img, 0, 0);
+      try { resolve(ctx.getImageData(0, 0, 256, 256).data); }
+      catch { resolve(null); }
+    };
+    img.onerror = () => resolve(null);
+    img.src = `https://cyberjapandata.gsi.go.jp/xyz/dem_png/${z}/${x}/${y}.png`;
+  });
+  tileCache.set(key, promise);
+  return promise;
+}
+
+function decodeGsiDem(r, g, b) {
+  const x = r * 65536 + g * 256 + b;
+  if (x === 8388608) return 0;
+  return (x < 8388608 ? x : x - 16777216) * 0.01;
+}
+
+async function getGroundElevation(lat, lon, z = 13) {
+  const tp = latLonToTilePixel(lat, lon, z);
+  const data = await fetchDemTile(z, tp.tx, tp.ty);
+  if (!data) return 0;
+  const off = (tp.py * 256 + tp.px) * 4;
+  return decodeGsiDem(data[off], data[off + 1], data[off + 2]);
+}
+
+function haversineDistance(lat1, lon1, lat2, lon2) {
+  const p1 = lat1 * Math.PI / 180, p2 = lat2 * Math.PI / 180;
+  const dp = (lat2 - lat1) * Math.PI / 180;
+  const dl = (lon2 - lon1) * Math.PI / 180;
+  const a = Math.sin(dp / 2) ** 2 + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) ** 2;
+  return 2 * R0 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function initialBearing(lat1, lon1, lat2, lon2) {
+  const p1 = lat1 * Math.PI / 180, p2 = lat2 * Math.PI / 180;
+  const dl = (lon2 - lon1) * Math.PI / 180;
+  const y = Math.sin(dl) * Math.cos(p2);
+  const x = Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dl);
+  return ((Math.atan2(y, x) * 180 / Math.PI) + 360) % 360;
+}
+
+function destinationPoint(lat1, lon1, bearingDeg, distM) {
+  const delta = distM / R0;
+  const theta = (bearingDeg * Math.PI) / 180;
+  const p1 = (lat1 * Math.PI) / 180;
+  const l1 = (lon1 * Math.PI) / 180;
+  const sinP2 = Math.sin(p1) * Math.cos(delta) + Math.cos(p1) * Math.sin(delta) * Math.cos(theta);
+  const p2 = Math.asin(Math.max(-1, Math.min(1, sinP2)));
+  const l2 = l1 + Math.atan2(Math.sin(theta) * Math.sin(delta) * Math.cos(p1), Math.cos(delta) - Math.sin(p1) * sinP2);
+  return { lat: (p2 * 180) / Math.PI, lng: (l2 * 180) / Math.PI };
+}
+
+function angleDiffDeg(a, b) { return ((a - b + 540) % 360) - 180; }
+
+function singleLobeAmplitude(azimuthDeg, mainAzDeg, hbwDeg, fbRatioDb) {
+  const diff = Math.abs(angleDiffDeg(azimuthDeg, mainAzDeg));
+  const safeHbw = Math.max(10, hbwDeg);
+  const maxLoss = Math.max(0, fbRatioDb);
+  if (maxLoss === 0) return 1.0;
+  const rawLoss = 3.0 * Math.pow(diff / (safeHbw * 0.5), 2);
+  const lossDb = maxLoss * Math.tanh(rawLoss / maxLoss);
+  return Math.pow(10, -lossDb / 20);
+}
+
+function getVerticalAttenuationDb(depAngleDeg, tiltDeg, vbwDeg, nullFill = true) {
+  const safeVbw = Math.max(0.5, vbwDeg);
+  const delta = depAngleDeg - tiltDeg;
+  const rawLoss = 12.0 * Math.pow(delta / safeVbw, 2);
+  if (delta > 0) {
+    const maxDown = nullFill ? 15.0 : 26.0;
+    return maxDown * Math.tanh(rawLoss / maxDown);
+  }
+  return 24.0 * Math.tanh(rawLoss / 24.0);
+}
+
+// 4アンテナ3D複素合成（物理空間位相差 kR*cos(φ-φ_m)*cos(θ_dep) + 給電位相差）
+function evalQuadComplexField(azimuthDeg, depAngleDeg, rf) {
+  let re = 0, im = 0;
+  const lambda = 299792458 / (Math.max(10, rf.freqMHz) * 1e6);
+  const kR = (2 * Math.PI * Math.max(0, rf.arrayRadiusM)) / lambda;
+  const cosElev = depAngleDeg !== null ? Math.cos((depAngleDeg * Math.PI) / 180) : 1.0;
+  const azOffset = rf.azOffsetDeg || 0;
+
+  for (let m = 0; m < rf.quadBeams.length; m++) {
+    const b = rf.quadBeams[m];
+    const w = Math.max(0, b.w);
+    if (w === 0) continue;
+    const effAz = (b.az + azOffset) % 360;
+    const gH = singleLobeAmplitude(azimuthDeg, effAz, b.hbw, b.fb);
+    let gV = 1.0;
+    if (depAngleDeg !== null) {
+      const vLossDb = getVerticalAttenuationDb(depAngleDeg, b.tilt, b.vbw, true);
+      gV = Math.pow(10, -vLossDb / 20);
+    }
+    const mag = w * gH * gV;
+    const deltaRad = ((b.phaseDeg || 0) * Math.PI) / 180;
+    const azDiffRad = (angleDiffDeg(azimuthDeg, effAz) * Math.PI) / 180;
+    const totalPhase = deltaRad + kR * Math.cos(azDiffRad) * cosElev;
+    re += mag * Math.cos(totalPhase);
+    im += mag * Math.sin(totalPhase);
+  }
+  return { re, im, mag: Math.hypot(re, im) };
+}
+
+function computePatternMaxAmp(rf) {
+  if (rf.patternMode !== 'quad') return 1.0;
+  let maxMag = 1e-9;
+  for (let deg = 0; deg < 360; deg += 1) {
+    const c = evalQuadComplexField(deg, null, rf);
+    if (c.mag > maxMag) maxMag = c.mag;
+  }
+  return maxMag;
+}
+
+function getEffectiveErpKw(rf, quadMaxMag) {
+  const baseErp = Math.max(1e-9, rf.erpKw);
+  if (rf.powerMode === 'fixed_tx_power' && rf.patternMode === 'quad' && Number.isFinite(rf.refQuadMaxMag) && rf.refQuadMaxMag > 1e-9) {
+    // 送信機出力一定：基準状態(refQuadMaxMag)からの合成振幅比の2乗で最大ERPが増減
+    const powerScale = Math.pow(Math.max(1e-6, quadMaxMag / rf.refQuadMaxMag), 2);
+    return baseErp * powerScale;
+  }
+  return baseErp;
+}
+
+function updateEffectiveErpDisplay(rf, quadMaxMag) {
+  const el = document.getElementById('valEffectiveErp');
+  if (!el) return;
+  const effKw = getEffectiveErpKw(rf, quadMaxMag);
+  const deltaDb = 10 * Math.log10(Math.max(1e-9, effKw / Math.max(1e-9, rf.erpKw)));
+  const erpStr = effKw >= 1.0 ? `${effKw.toFixed(2)} kW` : `${Math.round(effKw * 1000)} W`;
+  const sign = deltaDb >= 0 ? '+' : '';
+  el.textContent = `${erpStr} (${sign}${deltaDb.toFixed(1)} dB)`;
+}
+
+function evalTotalPatternLossDb(azimuthDeg, depAngleDeg, rf, quadMaxMag) {
+  const azOff = rf.azOffsetDeg || 0;
+  const txPowerScaleDb = (rf.powerMode === 'fixed_tx_power' && rf.patternMode === 'quad' && Number.isFinite(rf.refQuadMaxMag) && rf.refQuadMaxMag > 1e-9)
+    ? -20 * Math.log10(Math.max(1e-6, quadMaxMag / rf.refQuadMaxMag))
+    : 0;
+  if (rf.patternMode === 'omni') {
+    const vLoss = depAngleDeg !== null ? getVerticalAttenuationDb(depAngleDeg, rf.tiltDeg, rf.vbwDeg, true) : 0;
+    return { horizLossDb: 0, vertLossDb: vLoss, totalLossDb: vLoss };
+  }
+  if (rf.patternMode === 'quad') {
+    const cH = evalQuadComplexField(azimuthDeg, null, rf);
+    const hRatio = Math.max(1e-6, cH.mag / Math.max(1e-9, quadMaxMag));
+    const horizLossDb = -20 * Math.log10(Math.min(1.0, hRatio)) + txPowerScaleDb;
+    if (depAngleDeg === null) return { horizLossDb, vertLossDb: 0, totalLossDb: horizLossDb };
+    const c3 = evalQuadComplexField(azimuthDeg, depAngleDeg, rf);
+    const vRatio = cH.mag > 1e-9 ? Math.max(1e-6, c3.mag / cH.mag) : 1.0;
+    const vertLossDb = -20 * Math.log10(vRatio);
+    return { horizLossDb, vertLossDb, totalLossDb: horizLossDb + vertLossDb };
+  }
+  const amp1 = Math.max(1e-6, singleLobeAmplitude(azimuthDeg, (rf.horizAz + azOff) % 360, rf.hbw, rf.fbRatio));
+  let horizLossDb = -20 * Math.log10(amp1);
+  if (rf.patternMode === 'dual') {
+    const amp2 = Math.max(1e-6, singleLobeAmplitude(azimuthDeg, (rf.horizAz2 + azOff) % 360, rf.hbw, rf.fbRatio));
+    const l2 = -20 * Math.log10(amp2) + Math.max(0, rf.secondBeamDb);
+    const pSum = Math.min(1.0, Math.pow(10, -horizLossDb / 10) + Math.pow(10, -l2 / 10));
+    horizLossDb = -10 * Math.log10(Math.max(1e-9, pSum));
+  }
+  const vertLossDb = depAngleDeg !== null ? getVerticalAttenuationDb(depAngleDeg, rf.tiltDeg, rf.vbwDeg, true) : 0;
+  return { horizLossDb, vertLossDb, totalLossDb: horizLossDb + vertLossDb };
+}
+
+function getClutterLossDb(distKm, mode) {
+  if (mode === 'urban') return 4.0;
+  if (mode === 'dense_urban') return 8.0;
+  if (mode === 'dist_grad') {
+    if (distKm <= 5) return 0;
+    if (distKm <= 20) return 4.0 * ((distKm - 5) / 15);
+    if (distKm <= 50) return 4.0 + 4.0 * ((distKm - 20) / 30);
+    return 8.0;
+  }
+  return 0;
+}
+
+function knifeEdgeLoss(nu) {
+  if (nu <= -0.78) return 0;
+  const v = nu - 0.1;
+  return 6.9 + 20 * Math.log10(Math.sqrt(v * v + 1) + v);
+}
+
+// Deygout多重回折（主エッジ・副エッジの座標と損失を返す）
+function computeDeygoutDetailed(dists, groundH, coords, txH, rxH, kFactor, lambda) {
+  const endIdx = dists.length - 1;
+  const totalD = dists[endIdx];
+  const inv2kR = 1 / (2 * kFactor * R0);
+  const hTxTop = groundH[0] + txH;
+  const hRxTop = groundH[endIdx] + rxH;
+  const directDep = Math.atan((hTxTop - hRxTop) / totalD + totalD * inv2kR) * (180 / Math.PI);
+  const edges = [];
+
+  if (endIdx < 2) return { lossDb: 0, depAngleDeg: directDep, edges };
+
+  let maxNu = -Infinity, mainIdx = -1;
+  for (let i = 1; i < endIdx; i++) {
+    const d1 = dists[i], d2 = totalD - d1;
+    const effHi = groundH[i] + d1 * d2 * inv2kR;
+    const hRay = hTxTop + (d1 / totalD) * (hRxTop - hTxTop);
+    const nu = (effHi - hRay) * Math.sqrt((2 * totalD) / (lambda * d1 * d2));
+    if (nu > maxNu) { maxNu = nu; mainIdx = i; }
+  }
+  if (mainIdx === -1 || maxNu <= -0.78) return { lossDb: 0, depAngleDeg: directDep, edges };
+
+  const mainLoss = knifeEdgeLoss(maxNu);
+  let loss = mainLoss;
+  edges.push({
+    order: 'principal',
+    distanceM: dists[mainIdx],
+    lat: coords[mainIdx].lat,
+    lng: coords[mainIdx].lng,
+    elev: groundH[mainIdx],
+    nu: maxNu,
+    lossDb: mainLoss
+  });
+
+  const dMain1 = dists[mainIdx];
+  const hMain = groundH[mainIdx] + dMain1 * (totalD - dMain1) * inv2kR;
+  let rayTargetDist = dMain1, rayTargetH = groundH[mainIdx];
+
+  if (mainIdx >= 2) {
+    let maxNuL = -Infinity, leftIdx = -1;
+    for (let i = 1; i < mainIdx; i++) {
+      const d1 = dists[i], d2 = dMain1 - d1;
+      const effHi = groundH[i] + d1 * (totalD - d1) * inv2kR;
+      const hRay = hTxTop + (d1 / dMain1) * (hMain - hTxTop);
+      const nu = (effHi - hRay) * Math.sqrt((2 * dMain1) / (lambda * d1 * d2));
+      if (nu > maxNuL) { maxNuL = nu; leftIdx = i; }
+    }
+    if (maxNuL > -0.78 && leftIdx !== -1) {
+      const lL = knifeEdgeLoss(maxNuL);
+      loss += lL;
+      edges.push({
+        order: 'sub',
+        distanceM: dists[leftIdx],
+        lat: coords[leftIdx].lat,
+        lng: coords[leftIdx].lng,
+        elev: groundH[leftIdx],
+        nu: maxNuL,
+        lossDb: lL
+      });
+      if (maxNuL > 0) { rayTargetDist = dists[leftIdx]; rayTargetH = groundH[leftIdx]; }
+    }
+  }
+
+  if (endIdx - mainIdx >= 2) {
+    let maxNuR = -Infinity, rightIdx = -1;
+    const dSegR = totalD - dMain1;
+    for (let i = mainIdx + 1; i < endIdx; i++) {
+      const d1 = dists[i] - dMain1, d2 = totalD - dists[i];
+      const effHi = groundH[i] + dists[i] * d2 * inv2kR;
+      const hRay = hMain + (d1 / dSegR) * (hRxTop - hMain);
+      const nu = (effHi - hRay) * Math.sqrt((2 * dSegR) / (lambda * d1 * d2));
+      if (nu > maxNuR) { maxNuR = nu; rightIdx = i; }
+    }
+    if (maxNuR > -0.78 && rightIdx !== -1) {
+      const lR = knifeEdgeLoss(maxNuR);
+      loss += lR;
+      edges.push({
+        order: 'sub',
+        distanceM: dists[rightIdx],
+        lat: coords[rightIdx].lat,
+        lng: coords[rightIdx].lng,
+        elev: groundH[rightIdx],
+        nu: maxNuR,
+        lossDb: lR
+      });
+    }
+  }
+
+  const edgeDep = Math.atan((hTxTop - rayTargetH) / rayTargetDist + rayTargetDist * inv2kR) * (180 / Math.PI);
+  return { lossDb: loss, depAngleDeg: Math.min(directDep, edgeDep), edges };
+}
+
+/* ============================================================================
+ * 3. ローカルDEMグリッド & 座標変換（送信所原点、北=-Z、東=+X、上=+Y）
+ * ========================================================================== */
+function geoToWorld(lat, lng, elev, grid, kz) {
+  const lat0Rad = (grid.originLat * Math.PI) / 180;
+  const dLatRad = ((lat - grid.originLat) * Math.PI) / 180;
+  const dLngRad = ((lng - grid.originLng) * Math.PI) / 180;
+  const x = EARTH_RADIUS * Math.cos(lat0Rad) * dLngRad;
+  const z = -EARTH_RADIUS * dLatRad;
+  const y = (elev - grid.refElev) * kz;
+  return new THREE.Vector3(x, y, z);
+}
+
+function worldToGeo(vec, grid, kz) {
+  const lat0Rad = (grid.originLat * Math.PI) / 180;
+  const lat = grid.originLat + (-vec.z / EARTH_RADIUS) * (180 / Math.PI);
+  const lng = grid.originLng + (vec.x / (EARTH_RADIUS * Math.cos(lat0Rad))) * (180 / Math.PI);
+  const elev = grid.refElev + vec.y / kz;
+  return { lat, lng, elev };
+}
+
+function sampleGridElevation(lat, lng, grid) {
+  const fc = (lng - grid.west) / (grid.east - grid.west) * (grid.cols - 1);
+  const fr = (lat - grid.south) / (grid.north - grid.south) * (grid.rows - 1);
+  if (fc < 0 || fr < 0 || fc > grid.cols - 1 || fr > grid.rows - 1) return 0;
+  const c0 = Math.min(grid.cols - 2, Math.max(0, Math.floor(fc)));
+  const r0 = Math.min(grid.rows - 2, Math.max(0, Math.floor(fr)));
+  const u = Math.max(0, Math.min(1, fc - c0));
+  const v = Math.max(0, Math.min(1, fr - r0));
+  const i00 = r0 * grid.cols + c0;
+  const i10 = i00 + 1;
+  const i01 = (r0 + 1) * grid.cols + c0;
+  const i11 = i01 + 1;
+  const e0 = grid.elevations[i00] * (1 - u) + grid.elevations[i10] * u;
+  const e1 = grid.elevations[i01] * (1 - u) + grid.elevations[i11] * u;
+  return e0 * (1 - v) + e1 * v;
+}
+
+async function buildDemGridForArea(centerLat, centerLng, spanKm, cols = 128, rows = 128) {
+  const halfM = (spanKm * 1000) / 2;
+  const dLat = (halfM / R0) * (180 / Math.PI);
+  const dLng = (halfM / (R0 * Math.cos((centerLat * Math.PI) / 180))) * (180 / Math.PI);
+  const bounds = {
+    south: centerLat - dLat,
+    north: centerLat + dLat,
+    west: centerLng - dLng,
+    east: centerLng + dLng
+  };
+  const demZoom = spanKm > 120 ? 10 : (spanKm > 60 ? 11 : 12);
+  const nw = latLonToTilePixel(bounds.north, bounds.west, demZoom);
+  const se = latLonToTilePixel(bounds.south, bounds.east, demZoom);
+  const jobs = [];
+  for (let x = nw.tx; x <= se.tx; x++) {
+    for (let y = nw.ty; y <= se.ty; y++) {
+      jobs.push({ z: demZoom, x, y, key: `${demZoom}/${x}/${y}` });
+    }
+  }
+  const tileMap = new Map();
+  await Promise.all(jobs.map(async (j) => {
+    tileMap.set(j.key, await fetchDemTile(j.z, j.x, j.y));
+  }));
+
+  const elevations = new Float32Array(cols * rows);
+  for (let r = 0; r < rows; r++) {
+    const lat = bounds.south + (r / (rows - 1)) * (bounds.north - bounds.south);
+    for (let c = 0; c < cols; c++) {
+      const lng = bounds.west + (c / (cols - 1)) * (bounds.east - bounds.west);
+      const tp = latLonToTilePixel(lat, lng, demZoom);
+      const tData = tileMap.get(`${demZoom}/${tp.tx}/${tp.ty}`);
+      let h = 0;
+      if (tData) {
+        const off = (tp.py * 256 + tp.px) * 4;
+        h = decodeGsiDem(tData[off], tData[off + 1], tData[off + 2]);
+      }
+      elevations[r * cols + c] = Math.max(0, h);
+    }
+  }
+  return {
+    originLat: centerLat,
+    originLng: centerLng,
+    refElev: 0,
+    south: bounds.south,
+    north: bounds.north,
+    west: bounds.west,
+    east: bounds.east,
+    cols,
+    rows,
+    elevations
+  };
+}
+
+/* ============================================================================
+ * 4. 共有状態ストア (BroadcastSimStore)
+ * ========================================================================== */
+class BroadcastSimStore {
+  constructor(initial) {
+    this.state = initial;
+    this.listeners = new Set();
+    this.presetSeq = 0;
+  }
+  getState() { return this.state; }
+  subscribe(fn) {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+  commit(patch) {
+    const changed = new Set();
+    const next = { ...this.state };
+    for (const k of Object.keys(patch)) {
+      if (patch[k] !== undefined && this.state[k] !== patch[k]) {
+        next[k] = patch[k];
+        changed.add(k);
+      }
+    }
+    if (changed.size === 0) return;
+    this.state = next;
+    for (const fn of this.listeners) fn(this.state, changed);
+  }
+  requestCameraPreset(preset, customTarget = null) {
+    this.presetSeq += 1;
+    this.commit({ cameraRequest: { preset, customTarget, seq: this.presetSeq } });
+  }
+}
+
+/* ============================================================================
+ * 5. 3Dコントローラ (Three.js: DEM地形, 4アンテナ3Dパターン, フレネル, 回折稜線)
+ * ========================================================================== */
+class BroadcastSim3DController {
+  constructor(container, callbacks) {
+    this.container = container;
+    this.callbacks = callbacks;
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(0x071022);
+    this.scene.fog = new THREE.FogExp2(0x071022, 0.0000045);
+
+    this.scene.add(new THREE.AmbientLight(0xdbeafe, 0.72));
+    const sun = new THREE.DirectionalLight(0xffffff, 1.15);
+    sun.position.set(18000, 32000, 14000);
+    this.scene.add(sun);
+    const fill = new THREE.DirectionalLight(0x38bdf8, 0.35);
+    fill.position.set(-15000, 12000, -18000);
+    this.scene.add(fill);
+
+    const w = Math.max(1, container.clientWidth);
+    const h = Math.max(1, container.clientHeight);
+    this.camera = new THREE.PerspectiveCamera(46, w / h, 20, 600000);
+    this.camera.position.set(18000, 18000, 26000);
+
+    this.renderer = new THREE.WebGLRenderer({ antialias: true });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setSize(w, h);
+    container.appendChild(this.renderer.domElement);
+
+    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+    this.controls.enableDamping = true;
+    this.controls.dampingFactor = 0.08;
+    this.controls.maxPolarAngle = Math.PI * 0.495;
+    this.controls.addEventListener('start', () => {
+      this.desiredCamPos = null;
+      this.desiredTarget = null;
+    });
+
+    this.raycaster = new THREE.Raycaster();
+    this.pointer = new THREE.Vector2();
+    this.pointerDownPos = { x: 0, y: 0 };
+
+    this.terrainMesh = null;
+    this.heatmapTexture = null;
+    this.txGroup = new THREE.Group();
+    this.siteGroup = new THREE.Group();
+    this.propGroup = new THREE.Group();
+    this.ridgeHitGroup = new THREE.Group();
+    this.contourLabelsGroup = new THREE.Group();
+    this.contourLabelTextures = new Map();
+    this.grid = null;
+    this.kz = 2.5;
+    this.desiredCamPos = null;
+    this.desiredTarget = null;
+    this.sweepPlaying = false;
+    this.lastTime = performance.now();
+
+    // 3D放射パターンメッシュ（頂点事前確保）
+    this.patAzSteps = 120;
+    this.patElSteps = 44;
+    this.patternMesh = this.createPatternMesh();
+
+    this.scene.add(this.txGroup);
+    this.scene.add(this.siteGroup);
+    this.scene.add(this.propGroup);
+    this.scene.add(this.ridgeHitGroup);
+    this.scene.add(this.contourLabelsGroup);
+    this.scene.add(this.patternMesh);
+
+    // 方位コンパスリング（北指示）
+    const gridHelper = new THREE.GridHelper(60000, 24, 0x1e3a5f, 0x0f203a);
+    gridHelper.position.y = -20;
+    this.scene.add(gridHelper);
+
+    this.renderer.domElement.addEventListener('pointerdown', (e) => {
+      this.pointerDownPos = { x: e.clientX, y: e.clientY };
+    });
+    this.renderer.domElement.addEventListener('pointerup', (e) => this.onPointerUp(e));
+
+    this.startLoop();
+  }
+
+  createPatternMesh() {
+    const cols = this.patAzSteps + 1;
+    const rows = this.patElSteps + 1;
+    const count = cols * rows;
+    const pos = new Float32Array(count * 3);
+    const col = new Float32Array(count * 3);
+    const idx = [];
+    for (let r = 0; r < this.patElSteps; r++) {
+      for (let c = 0; c < this.patAzSteps; c++) {
+        const a = r * cols + c, b = a + 1, d = (r + 1) * cols + c, e = d + 1;
+        idx.push(a, d, b, b, d, e);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    geo.setIndex(idx);
+    const mat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.62,
+      roughness: 0.35,
+      metalness: 0.05,
+      side: THREE.DoubleSide,
+      depthWrite: false
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.userData = { type: 'transmitter' };
+    return mesh;
+  }
+
+  buildTerrain(grid, kz) {
+    this.grid = grid;
+    this.kz = kz;
+    if (this.terrainMesh) {
+      this.scene.remove(this.terrainMesh);
+      this.terrainMesh.geometry.dispose();
+      this.terrainMesh.material.dispose();
+    }
+    const { cols, rows, south, north, west, east, elevations } = grid;
+    const count = cols * rows;
+    const pos = new Float32Array(count * 3);
+    const col = new Float32Array(count * 3);
+    const uvs = new Float32Array(count * 2);
+    const elevAttr = new Float32Array(count);
+    const idx = [];
+
+    for (let r = 0; r < rows; r++) {
+      const v = r / (rows - 1);
+      const lat = south + v * (north - south);
+      for (let c = 0; c < cols; c++) {
+        const u = c / (cols - 1);
+        const lng = west + u * (east - west);
+        const h = elevations[r * cols + c];
+        const w = geoToWorld(lat, lng, h, grid, kz);
+        const i = r * cols + c;
+        pos[i * 3] = w.x; pos[i * 3 + 1] = w.y; pos[i * 3 + 2] = w.z;
+        uvs[i * 2] = u; uvs[i * 2 + 1] = v;
+        elevAttr[i] = h;
+
+        // 電界強度・放射パターンと色が衝突しない無彩色ベース（海＝濃紺、陸＝落ち着いたダークスレート）
+        if (h <= 0.5) {
+          col[i * 3] = 0.06; col[i * 3 + 1] = 0.13; col[i * 3 + 2] = 0.24;
+        } else {
+          const t = Math.min(1, h / 900);
+          col[i * 3] = 0.15 + 0.11 * t;
+          col[i * 3 + 1] = 0.17 + 0.12 * t;
+          col[i * 3 + 2] = 0.21 + 0.13 * t;
+        }
+      }
+    }
+    for (let r = 0; r < rows - 1; r++) {
+      for (let c = 0; c < cols - 1; c++) {
+        const a = r * cols + c, b = a + 1, d = (r + 1) * cols + c, e = d + 1;
+        idx.push(a, b, d, b, e, d);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    geo.setAttribute('aElev', new THREE.BufferAttribute(elevAttr, 1));
+    geo.setIndex(idx);
+    geo.computeVertexNormals();
+
+    this.contourUniforms = {
+      uShowContours: { value: 1.0 }
+    };
+    const mat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.92,
+      metalness: 0.04,
+      side: THREE.DoubleSide
+    });
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uShowContours = this.contourUniforms.uShowContours;
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute float aElev;\nvarying float vElev;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvElev = aElev;');
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform float uShowContours;\nvarying float vElev;')
+        .replace(
+          '#include <dithering_fragment>',
+          `
+          if (uShowContours > 0.5 && vElev > 0.5) {
+            float fw = max(fwidth(vElev), 0.001);
+            // 主曲線: 50m間隔
+            float dMinor = abs(fract(vElev / 50.0 + 0.5) - 0.5) * 50.0 / fw;
+            float minorLine = 1.0 - smoothstep(0.42, 1.10, dMinor);
+            // 計曲線: 200m間隔（主曲線と同色でやや太め）
+            float dMajor = abs(fract(vElev / 200.0 + 0.5) - 0.5) * 200.0 / fw;
+            float majorLine = 1.0 - smoothstep(0.85, 1.65, dMajor);
+
+            vec3 contourCol = vec3(0.08, 0.08, 0.09);
+            float lineAlpha = max(minorLine * 0.52, majorLine * 0.78);
+            gl_FragColor.rgb = mix(gl_FragColor.rgb, contourCol, lineAlpha);
+          }
+          #include <dithering_fragment>
+          `
+        );
+    };
+    this.terrainMesh = new THREE.Mesh(geo, mat);
+    this.terrainMesh.userData = { type: 'terrain' };
+    this.scene.add(this.terrainMesh);
+    this.buildContourLabels(grid, kz);
+    if (this.heatmapTexture) this.applyHeatmapTexture(this.heatmapTexture, true);
+  }
+
+  getContourLabelTexture(elevM) {
+    if (this.contourLabelTextures.has(elevM)) {
+      return this.contourLabelTextures.get(elevM);
+    }
+    const cvs = document.createElement('canvas');
+    cvs.width = 128;
+    cvs.height = 48;
+    const ctx = cvs.getContext('2d');
+    ctx.clearRect(0, 0, cvs.width, cvs.height);
+    ctx.font = 'bold 26px "Segoe UI", "Hiragino Kaku Gothic ProN", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const label = `${elevM}m`;
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = 'rgba(236, 228, 212, 0.92)';
+    ctx.lineJoin = 'round';
+    ctx.strokeText(label, 64, 24);
+    ctx.fillStyle = 'rgba(30, 32, 36, 0.95)';
+    ctx.fillText(label, 64, 24);
+    const tex = new THREE.CanvasTexture(cvs);
+    tex.needsUpdate = true;
+    this.contourLabelTextures.set(elevM, tex);
+    return tex;
+  }
+
+  buildContourLabels(grid, kz) {
+    while (this.contourLabelsGroup.children.length) {
+      const c = this.contourLabelsGroup.children.pop();
+      if (c.material) c.material.dispose();
+    }
+    const { cols, rows, south, north, west, east, elevations } = grid;
+    let maxElev = 0;
+    for (let i = 0; i < elevations.length; i++) {
+      if (elevations[i] > maxElev) maxElev = elevations[i];
+    }
+    if (maxElev < 200) return;
+
+    const nw = geoToWorld(north, west, 0, grid, kz);
+    const se = geoToWorld(south, east, 0, grid, kz);
+    const spanM = Math.max(Math.abs(se.x - nw.x), Math.abs(se.z - nw.z), 10000);
+    const minDistAny = Math.max(2400, spanM * 0.085);
+    const minDistSame = Math.max(4800, spanM * 0.16);
+    const spriteW = Math.max(1150, spanM * 0.026);
+    const spriteH = spriteW * (48 / 128);
+
+    const placedAll = [];
+    const margin = 4;
+
+    for (let level = 200; level <= maxElev; level += 200) {
+      const placedLevel = [];
+      const tex = this.getContourLabelTexture(level);
+
+      for (let r = margin; r < rows - margin - 1; r += 2) {
+        const lat = south + ((r + 0.5) / (rows - 1)) * (north - south);
+        for (let c = margin; c < cols - margin - 1; c += 2) {
+          const h00 = elevations[r * cols + c];
+          const h10 = elevations[r * cols + c + 1];
+          const h01 = elevations[(r + 1) * cols + c];
+          const h11 = elevations[(r + 1) * cols + c + 1];
+          const mn = Math.min(h00, h10, h01, h11);
+          const mx = Math.max(h00, h10, h01, h11);
+          if (!(mn < level && mx >= level)) continue;
+
+          const lng = west + ((c + 0.5) / (cols - 1)) * (east - west);
+          const w = geoToWorld(lat, lng, level, grid, kz);
+
+          let tooClose = false;
+          for (const p of placedLevel) {
+            if (Math.hypot(w.x - p.x, w.z - p.z) < minDistSame) { tooClose = true; break; }
+          }
+          if (tooClose) continue;
+          for (const p of placedAll) {
+            if (Math.hypot(w.x - p.x, w.z - p.z) < minDistAny) { tooClose = true; break; }
+          }
+          if (tooClose) continue;
+
+          const mat = new THREE.SpriteMaterial({
+            map: tex,
+            transparent: true,
+            depthTest: true,
+            depthWrite: false
+          });
+          const sprite = new THREE.Sprite(mat);
+          sprite.position.set(w.x, w.y + 65, w.z);
+          sprite.scale.set(spriteW, spriteH, 1);
+          sprite.userData = { elev: level };
+          this.contourLabelsGroup.add(sprite);
+
+          placedLevel.push({ x: w.x, z: w.z });
+          placedAll.push({ x: w.x, z: w.z });
+          if (placedLevel.length >= 10 || placedAll.length >= 42) break;
+        }
+        if (placedLevel.length >= 10 || placedAll.length >= 42) break;
+      }
+    }
+  }
+
+  updateKz(kz) {
+    this.kz = kz;
+    if (!this.terrainMesh || !this.grid) return;
+    const pos = this.terrainMesh.geometry.getAttribute('position');
+    const arr = pos.array;
+    const elevs = this.grid.elevations;
+    for (let i = 0; i < elevs.length; i++) {
+      arr[i * 3 + 1] = (elevs[i] - this.grid.refElev) * kz;
+    }
+    pos.needsUpdate = true;
+    this.terrainMesh.geometry.computeVertexNormals();
+    for (const sp of this.contourLabelsGroup.children) {
+      if (sp.userData && sp.userData.elev !== undefined) {
+        sp.position.y = (sp.userData.elev - this.grid.refElev) * kz + 65;
+      }
+    }
+  }
+
+  applyHeatmapTexture(canvas, show) {
+    if (!this.terrainMesh) return;
+    if (canvas) {
+      if (this.heatmapTexture && this.heatmapTexture.image === canvas) {
+        this.heatmapTexture.needsUpdate = true;
+      } else {
+        if (this.heatmapTexture) this.heatmapTexture.dispose();
+        const tex = new THREE.CanvasTexture(canvas);
+        tex.flipY = true;
+        tex.needsUpdate = true;
+        this.heatmapTexture = tex;
+      }
+    }
+    const mat = this.terrainMesh.material;
+    const wantMap = Boolean(show && this.heatmapTexture);
+    const hasMap = Boolean(mat.map);
+    if (wantMap) {
+      if (mat.map !== this.heatmapTexture) {
+        mat.map = this.heatmapTexture;
+        mat.vertexColors = false;
+        mat.needsUpdate = true;
+      }
+    } else if (hasMap) {
+      mat.map = null;
+      mat.vertexColors = true;
+      mat.needsUpdate = true;
+    }
+  }
+
+  updateTxTower(txLat, txLng, txGroundH, txAntH) {
+    if (!this.grid) return;
+    while (this.txGroup.children.length) {
+      const c = this.txGroup.children.pop();
+      if (c.geometry) c.geometry.dispose();
+    }
+    const base = geoToWorld(txLat, txLng, txGroundH, this.grid, this.kz);
+    const top = geoToWorld(txLat, txLng, txGroundH + txAntH, this.grid, this.kz);
+    const towerH = Math.max(260, top.y - base.y);
+
+    const mast = new THREE.Mesh(
+      new THREE.CylinderGeometry(35, 95, towerH, 10),
+      new THREE.MeshStandardMaterial({ color: 0xf87171, emissive: 0x7f1d1d, emissiveIntensity: 0.4 })
+    );
+    mast.position.set(base.x, base.y + towerH / 2, base.z);
+    mast.userData = { type: 'transmitter' };
+    this.txGroup.add(mast);
+
+    const beacon = new THREE.Mesh(
+      new THREE.SphereGeometry(135, 16, 16),
+      new THREE.MeshBasicMaterial({ color: 0xfef08a })
+    );
+    beacon.position.set(base.x, base.y + towerH, base.z);
+    beacon.userData = { type: 'transmitter' };
+    this.txGroup.add(beacon);
+
+    this.txTopWorld = new THREE.Vector3(base.x, base.y + towerH, base.z);
+  }
+
+  updatePattern3D(rf, quadMaxMag, displayRadiusM, opacity) {
+    if (!this.txTopWorld) return;
+    this.patternMesh.position.copy(this.txTopWorld);
+    this.patternMesh.material.opacity = opacity;
+
+    const cols = this.patAzSteps + 1;
+    const rows = this.patElSteps + 1;
+    const pos = this.patternMesh.geometry.getAttribute('position');
+    const col = this.patternMesh.geometry.getAttribute('color');
+    const posArr = pos.array;
+    const colArr = col.array;
+    const minDb = -30;
+    const minCore = 0.08;
+
+    for (let r = 0; r < rows; r++) {
+      // 仰角 -25°（下向き25°）〜 +25°（上向き25°）
+      const elDeg = -25 + (50 * r) / this.patElSteps;
+      const depDeg = -elDeg; // 下向き正の俯角
+      const elRad = (elDeg * Math.PI) / 180;
+      const cosEl = Math.cos(elRad);
+      const sinEl = Math.sin(elRad);
+
+      for (let c = 0; c < cols; c++) {
+        const azDeg = (360 * c) / this.patAzSteps;
+        const azRad = (azDeg * Math.PI) / 180;
+        const { totalLossDb } = evalTotalPatternLossDb(azDeg, depDeg, rf, quadMaxMag);
+        const relDb = -totalLossDb;
+        const norm = Math.max(0, Math.min(1, (relDb - minDb) / (0 - minDb)));
+        const rad = displayRadiusM * (minCore + (1 - minCore) * Math.pow(norm, 1.15));
+
+        const ux = cosEl * Math.sin(azRad);
+        const uy = sinEl;
+        const uz = -cosEl * Math.cos(azRad);
+
+        const idx = r * cols + c;
+        posArr[idx * 3] = ux * rad;
+        posArr[idx * 3 + 1] = uy * rad;
+        posArr[idx * 3 + 2] = uz * rad;
+
+        // 寒色(青)→緑→黄→赤(高利得)
+        const cr = Math.min(1, Math.max(0, 1.6 * norm - 0.35));
+        const cg = Math.sin(norm * Math.PI);
+        const cb = Math.min(1, Math.max(0, 1.1 - 1.4 * norm));
+        colArr[idx * 3] = cr;
+        colArr[idx * 3 + 1] = cg;
+        colArr[idx * 3 + 2] = cb;
+      }
+    }
+    pos.needsUpdate = true;
+    col.needsUpdate = true;
+    this.patternMesh.geometry.computeVertexNormals();
+  }
+
+  updateSiteMarkers(sites, resultsMap, selectedId, customRx) {
+    if (!this.grid) return;
+    while (this.siteGroup.children.length) {
+      const c = this.siteGroup.children.pop();
+      if (c.geometry) c.geometry.dispose();
+    }
+    const all = [...sites];
+    if (customRx) all.push(customRx);
+
+    for (const s of all) {
+      const res = resultsMap.get(s.id);
+      const h = res ? res.rxGroundH : sampleGridElevation(s.lat, s.lng, this.grid);
+      const w = geoToWorld(s.lat, s.lng, h, this.grid, this.kz);
+      const isSel = s.id === selectedId;
+      const colorHex = res ? getFieldColorStyle(res.eRx).color : '#38bdf8';
+
+      const pinH = isSel ? 720 : 480;
+      const pin = new THREE.Mesh(
+        new THREE.ConeGeometry(isSel ? 210 : 145, pinH, 12),
+        new THREE.MeshStandardMaterial({
+          color: new THREE.Color(colorHex),
+          emissive: new THREE.Color(colorHex),
+          emissiveIntensity: isSel ? 0.55 : 0.2
+        })
+      );
+      pin.rotation.x = Math.PI;
+      pin.position.set(w.x, w.y + pinH / 2 + 40, w.z);
+      pin.userData = { type: 'site', siteId: s.id };
+      this.siteGroup.add(pin);
+
+      if (isSel) {
+        const ring = new THREE.Mesh(
+          new THREE.RingGeometry(240, 350, 28),
+          new THREE.MeshBasicMaterial({ color: 0xfacc15, side: THREE.DoubleSide })
+        );
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.set(w.x, w.y + 30, w.z);
+        this.siteGroup.add(ring);
+      }
+    }
+  }
+
+  updatePropagation3D(res, showFresnel, showDiffraction, fresnelScale) {
+    while (this.propGroup.children.length) {
+      const c = this.propGroup.children.pop();
+      if (c.geometry) c.geometry.dispose();
+    }
+    while (this.ridgeHitGroup.children.length) {
+      const c = this.ridgeHitGroup.children.pop();
+      if (c.geometry) c.geometry.dispose();
+    }
+    if (!res || !this.grid) return;
+
+    const pts = res.pts;
+    const centers = pts.map((p) => geoToWorld(p.lat, p.lng, p.losH, this.grid, this.kz));
+
+    // クリアランス判定
+    let statusColor = 0x22d3ee;
+    if (res.losBlocked || res.minFresnelRatio < 0) statusColor = 0xef4444;
+    else if (res.minFresnelRatio < 0.6) statusColor = 0xf59e0b;
+
+    if (showFresnel) {
+      // LOSライン
+      const losGeo = new THREE.BufferGeometry().setFromPoints(centers);
+      this.propGroup.add(new THREE.Line(losGeo, new THREE.LineBasicMaterial({ color: statusColor })));
+
+      // 第1フレネルゾーン包絡面
+      const segs = pts.length - 1;
+      const radSegs = 20;
+      const posList = [];
+      const idxList = [];
+      const upRef = new THREE.Vector3(0, 1, 0);
+
+      for (let i = 0; i <= segs; i++) {
+        const cur = centers[i];
+        const prev = centers[Math.max(0, i - 1)];
+        const next = centers[Math.min(segs, i + 1)];
+        const tangent = new THREE.Vector3().subVectors(next, prev).normalize();
+        const side = new THREE.Vector3().crossVectors(tangent, upRef);
+        if (side.lengthSq() < 1e-6) side.set(1, 0, 0);
+        side.normalize();
+        const ortho = new THREE.Vector3().crossVectors(side, tangent).normalize();
+
+        const rXZ = Math.max(8, pts[i].f1 * fresnelScale);
+        const rY = rXZ * this.kz * 0.65;
+
+        for (let j = 0; j <= radSegs; j++) {
+          const a = (2 * Math.PI * j) / radSegs;
+          const ca = Math.cos(a), sa = Math.sin(a);
+          posList.push(
+            cur.x + side.x * ca * rXZ + ortho.x * sa * rY,
+            cur.y + side.y * ca * rXZ + ortho.y * sa * rY,
+            cur.z + side.z * ca * rXZ + ortho.z * sa * rY
+          );
+        }
+      }
+      const stride = radSegs + 1;
+      for (let i = 0; i < segs; i++) {
+        for (let j = 0; j < radSegs; j++) {
+          const a = i * stride + j, b = a + 1, c = (i + 1) * stride + j, d = c + 1;
+          idxList.push(a, c, b, b, c, d);
+        }
+      }
+      const fGeo = new THREE.BufferGeometry();
+      fGeo.setAttribute('position', new THREE.Float32BufferAttribute(posList, 3));
+      fGeo.setIndex(idxList);
+      fGeo.computeVertexNormals();
+      const fMat = new THREE.MeshBasicMaterial({
+        color: statusColor,
+        transparent: true,
+        opacity: 0.22,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      });
+      this.propGroup.add(new THREE.Mesh(fGeo, fMat));
+    }
+
+    if (showDiffraction && res.edges && res.edges.length > 0) {
+      const txW = centers[0];
+      const rxW = centers[centers.length - 1];
+      const pathDirXZ = new THREE.Vector3(rxW.x - txW.x, 0, rxW.z - txW.z).normalize();
+      const perpXZ = new THREE.Vector3(-pathDirXZ.z, 0, pathDirXZ.x);
+
+      res.edges.forEach((edge, eIdx) => {
+        const isPrincipal = edge.order === 'principal';
+        const color = isPrincipal ? 0xf97316 : 0xa855f7;
+        const ew = geoToWorld(edge.lat, edge.lng, edge.elev, this.grid, this.kz);
+
+        // 稜線ハイライトライン（パス直交 ±1200m）
+        const ridgePts = [];
+        const halfW = isPrincipal ? 1400 : 900;
+        for (let s = 0; s <= 18; s++) {
+          const off = -halfW + (2 * halfW * s) / 18;
+          const wx = ew.x + perpXZ.x * off;
+          const wz = ew.z + perpXZ.z * off;
+          const g = worldToGeo(new THREE.Vector3(wx, 0, wz), this.grid, this.kz);
+          const h = sampleGridElevation(g.lat, g.lng, this.grid);
+          ridgePts.push(new THREE.Vector3(wx, (h - this.grid.refElev) * this.kz + 25, wz));
+        }
+        const rGeo = new THREE.BufferGeometry().setFromPoints(ridgePts);
+        this.propGroup.add(new THREE.Line(rGeo, new THREE.LineBasicMaterial({ color })));
+
+        // 垂直ドロップライン
+        const dGeo = new THREE.BufferGeometry().setFromPoints([
+          ew.clone().add(new THREE.Vector3(0, 30, 0)),
+          new THREE.Vector3(ew.x, 0, ew.z)
+        ]);
+        this.propGroup.add(new THREE.Line(dGeo, new THREE.LineBasicMaterial({ color })));
+
+        // クリック可能なエッジマーカー球
+        const marker = new THREE.Mesh(
+          new THREE.SphereGeometry(isPrincipal ? 160 : 115, 14, 14),
+          new THREE.MeshBasicMaterial({ color })
+        );
+        marker.position.copy(ew).add(new THREE.Vector3(0, 45, 0));
+        marker.userData = { type: 'ridge', edgeIndex: eIdx, edge };
+        this.ridgeHitGroup.add(marker);
+      });
+    }
+  }
+
+  applyCameraPreset(preset, state, customTarget = null) {
+    if (!this.grid) return;
+    const txW = this.txTopWorld || new THREE.Vector3(0, 500, 0);
+
+    if (preset === 'custom' && customTarget) {
+      this.desiredTarget = customTarget.clone();
+      this.desiredCamPos = customTarget.clone().add(new THREE.Vector3(2400, 2600, 3400));
+      return;
+    }
+    if (preset === 'transmitter') {
+      this.desiredTarget = txW.clone();
+      this.desiredCamPos = txW.clone().add(new THREE.Vector3(4200, 4600, 6800));
+      return;
+    }
+    if (preset === 'selectedSite') {
+      const target = state.sites.find((s) => s.id === state.selectedSiteId) || state.customRx;
+      if (target) {
+        const h = sampleGridElevation(target.lat, target.lng, this.grid);
+        const sw = geoToWorld(target.lat, target.lng, h, this.grid, this.kz);
+        this.desiredTarget = sw.clone();
+        this.desiredCamPos = sw.clone().add(new THREE.Vector3(3200, 3400, 4800));
+        return;
+      }
+    }
+    // overview
+    const box = new THREE.Box3().expandByPoint(txW);
+    for (const s of state.sites) {
+      const h = sampleGridElevation(s.lat, s.lng, this.grid);
+      box.expandByPoint(geoToWorld(s.lat, s.lng, h, this.grid, this.kz));
+    }
+    const center = new THREE.Vector3();
+    const size = new THREE.Vector3();
+    box.getCenter(center);
+    box.getSize(size);
+    const span = Math.max(size.x, size.z, 14000);
+    this.desiredTarget = center;
+    this.desiredCamPos = center.clone().add(new THREE.Vector3(span * 0.45, span * 0.65, span * 0.85));
+  }
+
+  setVisibility(layers) {
+    if (this.terrainMesh) this.terrainMesh.visible = layers.terrain;
+    if (this.contourUniforms) this.contourUniforms.uShowContours.value = layers.contours ? 1.0 : 0.0;
+    this.contourLabelsGroup.visible = Boolean(layers.terrain && layers.contours);
+    this.patternMesh.visible = layers.pattern3d;
+    this.siteGroup.visible = layers.markers;
+    this.propGroup.visible = layers.fresnel || layers.diffraction;
+    this.ridgeHitGroup.visible = layers.diffraction;
+    if (this.heatmapTexture) this.applyHeatmapTexture(null, layers.heatmap);
+  }
+
+  resize() {
+    const w = Math.max(1, this.container.clientWidth);
+    const h = Math.max(1, this.container.clientHeight);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(w, h);
+  }
+
+  onPointerUp(e) {
+    const moveDist = Math.hypot(e.clientX - this.pointerDownPos.x, e.clientY - this.pointerDownPos.y);
+    if (moveDist > 5) return; // ドラッグ操作は無視
+
+    const rect = this.container.getBoundingClientRect();
+    this.pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    this.pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+    this.raycaster.setFromCamera(this.pointer, this.camera);
+
+    const hitTargets = [
+      ...this.siteGroup.children,
+      ...this.ridgeHitGroup.children,
+      ...this.txGroup.children
+    ];
+    let hits = this.raycaster.intersectObjects(hitTargets, false);
+    if (hits.length > 0) {
+      this.callbacks.onObjectClick(hits[0].object.userData, e.clientX, e.clientY, hits[0].point);
+      return;
+    }
+    if (this.terrainMesh && this.terrainMesh.visible) {
+      hits = this.raycaster.intersectObject(this.terrainMesh, false);
+      if (hits.length > 0) {
+        const geo = worldToGeo(hits[0].point, this.grid, this.kz);
+        this.callbacks.onObjectClick({ type: 'terrain', geo }, e.clientX, e.clientY, hits[0].point);
+      }
+    }
+  }
+
+  startLoop() {
+    const tick = (now) => {
+      requestAnimationFrame(tick);
+      const dt = Math.min(0.1, Math.max(0.001, (now - this.lastTime) / 1000));
+      this.lastTime = now;
+
+      if (this.sweepPlaying && this.callbacks.onSweepStep) {
+        this.callbacks.onSweepStep(dt * 60);
+      }
+      if (this.desiredCamPos && this.desiredTarget) {
+        const a = 1 - Math.exp(-6.5 * dt);
+        this.camera.position.lerp(this.desiredCamPos, a);
+        this.controls.target.lerp(this.desiredTarget, a);
+        if (this.camera.position.distanceTo(this.desiredCamPos) < 25) {
+          this.camera.position.copy(this.desiredCamPos);
+          this.controls.target.copy(this.desiredTarget);
+          this.desiredCamPos = null;
+          this.desiredTarget = null;
+        }
+      }
+      this.controls.update();
+      this.renderer.render(this.scene, this.camera);
+    };
+    tick(performance.now());
+  }
+}
+
+/* ============================================================================
+ * 6. アプリ初期化・2D(Leaflet)連携・UIバインディング
+ * ========================================================================== */
+const initPreset = PRESETS.juo_nhk_g;
+const store = new BroadcastSimStore({
+  viewMode: '3d',
+  presetKey: 'juo_nhk_g',
+  siteGroup: 'juo',
+  selectedSiteId: 'ueda_nishiki',
+  customRx: null,
+  verticalExaggeration: 2.5,
+  patternRadiusM: 6500,
+  patternOpacity: 0.62,
+  fresnelScale: 2.5,
+  tx: { lat: initPreset.tx.lat, lng: initPreset.tx.lng, antennaHeightM: initPreset.txH, groundH: 250 },
+  rf: {
+    ch: initPreset.ch,
+    freqMHz: initPreset.freq,
+    erpKw: initPreset.erp,
+    powerMode: 'fixed_max_erp',
+    refQuadMaxMag: computePatternMaxAmp({ patternMode: initPreset.pattern, freqMHz: initPreset.freq, arrayRadiusM: initPreset.arrayRadiusM, azOffsetDeg: 0, quadBeams: initPreset.quad }),
+    patternMode: initPreset.pattern,
+    horizAz: initPreset.horizAz,
+    horizAz2: initPreset.horizAz2,
+    secondBeamDb: initPreset.secondBeamDb,
+    hbw: initPreset.hbw,
+    fbRatio: initPreset.fbRatio,
+    tiltDeg: initPreset.tilt,
+    vbwDeg: initPreset.vbw,
+    arrayRadiusM: initPreset.arrayRadiusM,
+    azOffsetDeg: 0,
+    clutterMode: 'none',
+    kFactor: 4 / 3,
+    quadBeams: initPreset.quad.map((b) => ({ ...b }))
+  },
+  sites: IWAKI_SITES.map((s) => ({ ...s })),
+  layers: { terrain: true, pattern3d: true, fresnel: true, diffraction: true, heatmap: true, markers: true, contours: true },
+  sweep: { mode: 'none', playing: false, angleDeg: 0, speed: 1.5 },
+  cameraRequest: null
+});
+
+const resultsCache = new Map();
+let currentGrid = null;
+let lastHeatmapCanvas = null;
+let lastHeatmapBounds = null;
+let heatmapBaseCache = null;
+let map2dOverlay = null;
+let spotCalcSeq = 0;
+let heatmapCalcToken = 0;
+
+// 2D Leaflet マップ初期化
+const map2d = L.map('map2d', { center: [36.84, 140.74], zoom: 11 });
+L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png', {
+  attribution: '国土地理院', maxZoom: 18
+}).addTo(map2d);
+
+const txMarker2d = L.circleMarker([initPreset.tx.lat, initPreset.tx.lng], {
+  radius: 7, color: '#fff', weight: 2, fillColor: '#ef4444', fillOpacity: 1
+}).bindTooltip('TX', { permanent: true, direction: 'right' }).addTo(map2d);
+
+const pathLine2d = L.polyline([], { color: '#38bdf8', weight: 2.5 }).addTo(map2d);
+const siteMarkers2d = new Map();
+IWAKI_SITES.forEach((s) => {
+  const m = L.circleMarker([s.lat, s.lng], {
+    radius: 6, color: '#0f172a', weight: 1.5, fillColor: '#38bdf8', fillOpacity: 0.95
+  }).bindTooltip(s.name, { direction: 'right' }).on('click', () => {
+    store.commit({ selectedSiteId: s.id });
+  }).addTo(map2d);
+  siteMarkers2d.set(s.id, m);
+});
+
+map2d.on('click', (e) => {
+  const custom = { id: 'custom_rx', name: '任意クリック地点 (RX)', lat: e.latlng.lat, lng: e.latlng.lng, rxH: 10 };
+  store.commit({ customRx: custom, selectedSiteId: 'custom_rx' });
+});
+
+// 3Dコントローラ生成
+const ctrl3d = new BroadcastSim3DController(document.getElementById('canvas3d'), {
+  onObjectClick: (meta, cx, cy, worldPt) => showFloatingPopup(meta, cx, cy, worldPt),
+  onSweepStep: (deltaScale) => stepSweepAnimation(deltaScale)
+});
+
+function setStatus(msg) {
+  document.getElementById('statusToast').textContent = msg;
+}
+
+/* ============================================================================
+ * 7. 地点評価・ミニ断面描画・360°電界ヒートマップ生成
+ * ========================================================================== */
+async function evaluatePath(tx, rx, rf, quadMaxMag, samples = 140) {
+  const totalDist = Math.max(50, haversineDistance(tx.lat, tx.lng, rx.lat, rx.lng));
+  const azimuth = initialBearing(tx.lat, tx.lng, rx.lat, rx.lng);
+  const lambda = 299792458 / (rf.freqMHz * 1e6);
+  const dists = new Float64Array(samples + 1);
+  const groundH = new Float64Array(samples + 1);
+  const coords = [];
+
+  for (let i = 0; i <= samples; i++) {
+    const f = i / samples;
+    const lat = tx.lat + (rx.lat - tx.lat) * f;
+    const lng = tx.lng + (rx.lng - tx.lng) * f;
+    dists[i] = f * totalDist;
+    coords.push({ lat, lng });
+    groundH[i] = currentGrid ? sampleGridElevation(lat, lng, currentGrid) : 0;
+  }
+  groundH[0] = tx.groundH;
+
+  const inv2kR = 1 / (2 * rf.kFactor * R0);
+  const hTx = groundH[0] + tx.antennaHeightM;
+  const hRx = groundH[samples] + (rx.rxH || 10);
+  const pts = [];
+  let minFresnelRatio = Infinity;
+  let losBlocked = false;
+
+  for (let i = 0; i <= samples; i++) {
+    const d1 = dists[i], d2 = totalDist - d1;
+    const bulge = d1 * d2 * inv2kR;
+    const effH = groundH[i] + bulge;
+    const losH = hTx + (d1 / totalDist) * (hRx - hTx);
+    const f1 = (i === 0 || i === samples) ? 0 : Math.sqrt((lambda * d1 * d2) / totalDist);
+    const clear = losH - effH;
+    if (i > 0 && i < samples) {
+      if (clear < 0) losBlocked = true;
+      if (f1 > 0) minFresnelRatio = Math.min(minFresnelRatio, clear / f1);
+    }
+    pts.push({ dist: d1, lat: coords[i].lat, lng: coords[i].lng, groundH: groundH[i], effH, losH, f1 });
+  }
+
+  const deygout = computeDeygoutDetailed(dists, groundH, coords, tx.antennaHeightM, rx.rxH || 10, rf.kFactor, lambda);
+  const pat = evalTotalPatternLossDb(azimuth, deygout.depAngleDeg, rf, quadMaxMag);
+  const distKm = totalDist / 1000;
+  const clutterLossDb = getClutterLossDb(distKm, rf.clutterMode);
+  const effErpKw = getEffectiveErpKw(rf, quadMaxMag);
+  const e0 = 106.92 + 10 * Math.log10(effErpKw) - 20 * Math.log10(distKm);
+  const eRx = e0 - deygout.lossDb - pat.horizLossDb - pat.vertLossDb - clutterLossDb;
+
+  return {
+    pts, totalDist, distKm, azimuth, depAngleDeg: deygout.depAngleDeg,
+    e0, diffLoss: deygout.lossDb, edges: deygout.edges,
+    horizLossDb: pat.horizLossDb, vertLossDb: pat.vertLossDb, clutterLossDb, eRx,
+    rxGroundH: groundH[samples], minFresnelRatio, losBlocked
+  };
+}
+
+async function recomputeAllSites() {
+  const token = ++spotCalcSeq;
+  const st = store.getState();
+  if (!currentGrid) return;
+  const quadMax = computePatternMaxAmp(st.rf);
+  const targets = st.customRx ? [...st.sites, st.customRx] : st.sites;
+
+  const entries = await Promise.all(
+    targets.map(async (s) => [s.id, await evaluatePath(st.tx, s, st.rf, quadMax, 140)])
+  );
+  if (token !== spotCalcSeq) return;
+
+  resultsCache.clear();
+  entries.forEach(([id, r]) => resultsCache.set(id, r));
+
+  renderSiteTable();
+  updateInspectorAnd3D(quadMax);
+}
+
+function renderSiteTable() {
+  const st = store.getState();
+  const tbody = document.getElementById('siteTableBody');
+  tbody.innerHTML = '';
+  const list = st.customRx ? [...st.sites, st.customRx] : st.sites;
+
+  for (const s of list) {
+    const res = resultsCache.get(s.id);
+    if (!res) continue;
+    const sty = getFieldColorStyle(res.eRx);
+    const tr = document.createElement('tr');
+    tr.className = 'site-row' + (s.id === st.selectedSiteId ? ' active' : '');
+    tr.innerHTML = `
+      <td><span class="dot" style="background:${sty.color};"></span>${s.name}</td>
+      <td class="num">${res.distKm.toFixed(1)}km</td>
+      <td class="num">-${res.diffLoss.toFixed(1)}dB</td>
+      <td class="num" style="font-weight:800; color:${sty.color};">${res.eRx.toFixed(1)}</td>
+    `;
+    tr.addEventListener('click', () => {
+      store.commit({ selectedSiteId: s.id });
+      store.requestCameraPreset('selectedSite');
+    });
+    tbody.appendChild(tr);
+
+    const m2 = siteMarkers2d.get(s.id);
+    if (m2) m2.setStyle({ fillColor: sty.color });
+  }
+}
+
+function drawMiniProfile(res) {
+  const canvas = document.getElementById('miniProfileCanvas');
+  const dpr = window.devicePixelRatio || 1;
+  const rect = canvas.getBoundingClientRect();
+  canvas.width = Math.max(120, Math.floor(rect.width * dpr));
+  canvas.height = Math.max(80, Math.floor(rect.height * dpr));
+  const ctx = canvas.getContext('2d');
+  ctx.scale(dpr, dpr);
+  const W = rect.width, H = rect.height;
+  ctx.clearRect(0, 0, W, H);
+  if (!res) return;
+
+  const padL = 32, padR = 8, padT = 10, padB = 18;
+  const pw = W - padL - padR, ph = H - padT - padB;
+  let minH = Infinity, maxH = -Infinity;
+  for (const p of res.pts) {
+    minH = Math.min(minH, p.effH, p.losH - p.f1);
+    maxH = Math.max(maxH, p.effH, p.losH + p.f1);
+  }
+  minH = Math.floor(Math.min(0, minH) / 50) * 50;
+  maxH = Math.ceil((maxH + 30) / 50) * 50;
+  if (maxH <= minH) maxH = minH + 100;
+
+  const toX = (d) => padL + (d / res.totalDist) * pw;
+  const toY = (h) => padT + ph - ((h - minH) / (maxH - minH)) * ph;
+
+  // 地形
+  ctx.beginPath();
+  ctx.moveTo(toX(0), padT + ph);
+  res.pts.forEach((p) => ctx.lineTo(toX(p.dist), toY(p.effH)));
+  ctx.lineTo(toX(res.totalDist), padT + ph);
+  ctx.closePath();
+  ctx.fillStyle = '#334155'; ctx.fill();
+  ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 1.2; ctx.stroke();
+
+  // 第1フレネル
+  ctx.beginPath();
+  res.pts.forEach((p, i) => i === 0 ? ctx.moveTo(toX(p.dist), toY(p.losH + p.f1)) : ctx.lineTo(toX(p.dist), toY(p.losH + p.f1)));
+  for (let i = res.pts.length - 1; i >= 0; i--) ctx.lineTo(toX(res.pts[i].dist), toY(res.pts[i].losH - res.pts[i].f1));
+  ctx.closePath();
+  ctx.fillStyle = res.losBlocked ? 'rgba(239,68,68,0.22)' : 'rgba(56,189,248,0.22)';
+  ctx.fill();
+
+  // LOS
+  ctx.beginPath();
+  ctx.moveTo(toX(0), toY(res.pts[0].losH));
+  ctx.lineTo(toX(res.totalDist), toY(res.pts[res.pts.length - 1].losH));
+  ctx.strokeStyle = res.losBlocked ? '#ef4444' : '#38bdf8';
+  ctx.lineWidth = 1.6; ctx.stroke();
+
+  // エッジ点
+  res.edges.forEach((e) => {
+    const ex = toX(e.distanceM);
+    const ey = toY(e.elev);
+    ctx.fillStyle = e.order === 'principal' ? '#f97316' : '#a855f7';
+    ctx.beginPath(); ctx.arc(ex, ey, 3.5, 0, Math.PI * 2); ctx.fill();
+  });
+
+  ctx.fillStyle = '#94a3b8'; ctx.font = '9px sans-serif';
+  ctx.textAlign = 'right'; ctx.fillText(`${Math.round(maxH)}m`, padL - 3, padT + 6);
+  ctx.fillText(`${Math.round(minH)}m`, padL - 3, padT + ph);
+  ctx.textAlign = 'right'; ctx.fillText(`${res.distKm.toFixed(1)}km`, W - padR, H - 4);
+}
+
+function updateInspectorAnd3D(quadMaxMag = null) {
+  const st = store.getState();
+  const qMax = quadMaxMag ?? computePatternMaxAmp(st.rf);
+  updateEffectiveErpDisplay(st.rf, qMax);
+  ctrl3d.updatePattern3D(st.rf, qMax, st.patternRadiusM, st.patternOpacity);
+  ctrl3d.updateSiteMarkers(st.sites, resultsCache, st.selectedSiteId, st.customRx);
+
+  const selSite = st.sites.find((s) => s.id === st.selectedSiteId) || st.customRx;
+  const res = selSite ? resultsCache.get(selSite.id) : null;
+  ctrl3d.updatePropagation3D(res, st.layers.fresnel, st.layers.diffraction, st.fresnelScale);
+  ctrl3d.setVisibility(st.layers);
+
+  if (selSite && res) {
+    const sty = getFieldColorStyle(res.eRx);
+    document.getElementById('inspSiteName').textContent = selSite.name;
+    const fEl = document.getElementById('inspField');
+    fEl.textContent = `${res.eRx.toFixed(1)} dBμV/m`;
+    fEl.style.color = sty.color;
+    const bEl = document.getElementById('inspBadge');
+    bEl.textContent = sty.label;
+    bEl.style.background = sty.badgeBg;
+    bEl.style.color = sty.badgeColor;
+
+    document.getElementById('inspDist').textContent = `${res.distKm.toFixed(2)} km`;
+    document.getElementById('inspAz').textContent = `方位: ${res.azimuth.toFixed(1)}°`;
+    document.getElementById('inspE0').textContent = `${res.e0.toFixed(1)} dBμV/m`;
+    document.getElementById('inspClearance').textContent =
+      res.losBlocked ? 'LOS遮蔽 (回折域)' : `最小F₁比: ${(res.minFresnelRatio * 100).toFixed(0)}%`;
+    document.getElementById('inspDiff').textContent = `-${res.diffLoss.toFixed(1)} dB`;
+    document.getElementById('inspEdges').textContent =
+      res.edges.length > 0 ? `主/副エッジ ${res.edges.length}点` : 'エッジなし (見通し)';
+    const dirTotal = res.horizLossDb + res.vertLossDb + res.clutterLossDb;
+    document.getElementById('inspDirLoss').textContent = `-${dirTotal.toFixed(1)} dB`;
+    document.getElementById('inspDep').textContent = `俯角: ${res.depAngleDeg.toFixed(2)}°`;
+
+    drawMiniProfile(res);
+    pathLine2d.setLatLngs([[st.tx.lat, st.tx.lng], [selSite.lat, selSite.lng]]);
+  }
+}
+
+// 指向性減衰の高速ルックアップテーブル（方位720 × 俯角160）
+const LUT_AZ_BINS = 720;   // 0.5°刻み
+const LUT_DEP_BINS = 160;  // -10°〜+30° を 0.25°刻み
+const LUT_DEP_MIN = -10.0;
+const LUT_DEP_STEP = 0.25;
+
+function depDegToLutIdx(depDeg) {
+  const idx = Math.round((depDeg - LUT_DEP_MIN) / LUT_DEP_STEP);
+  return idx < 0 ? 0 : (idx >= LUT_DEP_BINS ? LUT_DEP_BINS - 1 : idx);
+}
+
+function buildPatternLossLut(rf, quadMaxMag) {
+  const lut = new Float32Array(LUT_AZ_BINS * LUT_DEP_BINS);
+  for (let a = 0; a < LUT_AZ_BINS; a++) {
+    const azDeg = (a / LUT_AZ_BINS) * 360;
+    const rowOff = a * LUT_DEP_BINS;
+    if (rf.patternMode === 'omni') {
+      for (let d = 0; d < LUT_DEP_BINS; d++) {
+        const depDeg = LUT_DEP_MIN + d * LUT_DEP_STEP;
+        lut[rowOff + d] = getVerticalAttenuationDb(depDeg, rf.tiltDeg, rf.vbwDeg, true);
+      }
+    } else if (rf.patternMode === 'quad') {
+      for (let d = 0; d < LUT_DEP_BINS; d++) {
+        const depDeg = LUT_DEP_MIN + d * LUT_DEP_STEP;
+        lut[rowOff + d] = evalTotalPatternLossDb(azDeg, depDeg, rf, quadMaxMag).totalLossDb;
+      }
+    } else {
+      const hLoss = evalTotalPatternLossDb(azDeg, null, rf, quadMaxMag).horizLossDb;
+      for (let d = 0; d < LUT_DEP_BINS; d++) {
+        const depDeg = LUT_DEP_MIN + d * LUT_DEP_STEP;
+        lut[rowOff + d] = hLoss + getVerticalAttenuationDb(depDeg, rf.tiltDeg, rf.vbwDeg, true);
+      }
+    }
+  }
+  return lut;
+}
+
+// キャッシュ済み地形回折ベースに現在の指向性・位相のみを適用して即時描画（リアルタイム連動用）
+function renderHeatmapFromCache(rf, quadMaxMag = null, sync2d = true) {
+  const cache = heatmapBaseCache;
+  if (!cache || !currentGrid) return;
+
+  const qMax = quadMaxMag ?? computePatternMaxAmp(rf);
+  const lut = buildPatternLossLut(rf, qMax);
+  const {
+    size, canvas, ctx, imgData,
+    pixelInRange, pixelBaseE, pixelAzIdx, pixelDepIdx, pixelBaseRgb,
+    cellBaseE, cellAzIdx, cellDepIdx, cellAreaKm2
+  } = cache;
+
+  const data = imgData.data;
+  const totalPixels = size * size;
+  const alpha = 0.62;
+  const invAlpha = 1 - alpha;
+
+  for (let p = 0; p < totalPixels; p++) {
+    const bOff = p * 3;
+    const o = p * 4;
+    let br = pixelBaseRgb[bOff];
+    let bg = pixelBaseRgb[bOff + 1];
+    let bb = pixelBaseRgb[bOff + 2];
+
+    if (pixelInRange[p]) {
+      const loss = lut[pixelAzIdx[p] * LUT_DEP_BINS + pixelDepIdx[p]];
+      const eVal = pixelBaseE[p] - loss;
+      let cr, cg, cb;
+      if (eVal >= 60) { cr = 248; cg = 113; cb = 113; }
+      else if (eVal >= 55) { cr = 251; cg = 146; cb = 60; }
+      else if (eVal >= 50) { cr = 251; cg = 191; cb = 36; }
+      else if (eVal >= 45) { cr = 163; cg = 230; cb = 53; }
+      else if (eVal >= 40) { cr = 74; cg = 222; cb = 128; }
+      else if (eVal >= 35) { cr = 56; cg = 203; cb = 184; }
+      else { cr = 56; cg = 189; cb = 248; }
+
+      br = (br * invAlpha + cr * alpha) | 0;
+      bg = (bg * invAlpha + cg * alpha) | 0;
+      bb = (bb * invAlpha + cb * alpha) | 0;
+    }
+    data[o] = br;
+    data[o + 1] = bg;
+    data[o + 2] = bb;
+    data[o + 3] = 255;
+  }
+
+  ctx.putImageData(imgData, 0, 0);
+  lastHeatmapCanvas = canvas;
+
+  const st = store.getState();
+  ctrl3d.applyHeatmapTexture(canvas, st.layers.heatmap);
+
+  // 放送区域面積 (≥60 dBμV/m) もリアルタイム集計
+  let area60Km2 = 0;
+  const nCells = cellBaseE.length;
+  for (let i = 0; i < nCells; i++) {
+    const eVal = cellBaseE[i] - lut[cellAzIdx[i] * LUT_DEP_BINS + cellDepIdx[i]];
+    if (eVal >= 60) area60Km2 += cellAreaKm2[i];
+  }
+  const statsLbl = document.getElementById('areaStatsLbl');
+  if (statsLbl) statsLbl.textContent = `≥60: ${area60Km2.toFixed(1)} km²`;
+
+  if (sync2d && lastHeatmapBounds) {
+    const url = canvas.toDataURL('image/png');
+    if (map2dOverlay) {
+      map2dOverlay.setUrl(url);
+    } else {
+      map2dOverlay = L.imageOverlay(url, lastHeatmapBounds, { opacity: 0.72 }).addTo(map2d);
+    }
+  }
+}
+
+// 360°電界ヒートマップ計算（地形回折ベース構築＆3D地形テクスチャ重畳）
+async function runHeatmapCalculation(isAuto = false) {
+  const token = ++heatmapCalcToken;
+  const btn = document.getElementById('btnCalcArea3d');
+  const bar = document.getElementById('areaProgBar');
+  const statusLbl = document.getElementById('areaStatusLbl');
+  if (!currentGrid) return;
+
+  btn.disabled = true;
+  bar.style.width = '8%';
+  statusLbl.textContent = isAuto ? '初期電界ベース演算中...' : '360°電界演算中...';
+
+  const st = store.getState();
+  const maxRadiusKm = parseFloat(document.getElementById('selAreaRadius').value) || 45;
+  const selectedRes = parseInt(document.getElementById('selAreaRes').value, 10) || 360;
+  const numAz = isAuto ? Math.min(180, selectedRes) : selectedRes;
+  const numRanges = isAuto ? 140 : 180;
+  const maxRadiusM = maxRadiusKm * 1000;
+  const lambda = 299792458 / (st.rf.freqMHz * 1e6);
+  const dists = new Float64Array(numRanges + 1);
+  for (let r = 0; r <= numRanges; r++) dists[r] = (r / numRanges) * maxRadiusM;
+
+  const stride = numRanges + 1;
+  const baseEGrid = new Float32Array(numAz * stride);
+  const depGrid = new Float32Array(numAz * stride);
+  const groundBuf = new Float64Array(stride);
+  const dummyCoords = Array.from({ length: stride }, () => ({ lat: 0, lng: 0 }));
+
+  const totalCells = numAz * numRanges;
+  const cellBaseE = new Float32Array(totalCells);
+  const cellAzIdx = new Uint16Array(totalCells);
+  const cellDepIdx = new Uint16Array(totalCells);
+  const cellAreaKm2 = new Float32Array(totalCells);
+
+  const dTheta = (2 * Math.PI) / numAz;
+  const dr = maxRadiusM / numRanges;
+  let cellCursor = 0;
+
+  for (let a = 0; a < numAz; a++) {
+    const azDeg = (a / numAz) * 360;
+    const azLut = Math.floor((azDeg / 360) * LUT_AZ_BINS) % LUT_AZ_BINS;
+    groundBuf[0] = st.tx.groundH;
+    for (let r = 1; r <= numRanges; r++) {
+      const pt = destinationPoint(st.tx.lat, st.tx.lng, azDeg, dists[r]);
+      groundBuf[r] = sampleGridElevation(pt.lat, pt.lng, currentGrid);
+    }
+    const rowOff = a * stride;
+    baseEGrid[rowOff] = 100;
+    depGrid[rowOff] = 0;
+
+    const hmEffErpKw = getEffectiveErpKw(st.rf, computePatternMaxAmp(st.rf));
+    for (let r = 1; r <= numRanges; r++) {
+      const dKm = dists[r] / 1000;
+      const e0 = 106.92 + 10 * Math.log10(hmEffErpKw) - 20 * Math.log10(dKm);
+      const dRes = computeDeygoutDetailed(
+        dists.subarray(0, r + 1), groundBuf.subarray(0, r + 1), dummyCoords.slice(0, r + 1),
+        st.tx.antennaHeightM, 10, st.rf.kFactor, lambda
+      );
+      const cLoss = getClutterLossDb(dKm, st.rf.clutterMode);
+      const baseE = e0 - dRes.lossDb - cLoss;
+      baseEGrid[rowOff + r] = baseE;
+      depGrid[rowOff + r] = dRes.depAngleDeg;
+
+      cellBaseE[cellCursor] = baseE;
+      cellAzIdx[cellCursor] = azLut;
+      cellDepIdx[cellCursor] = depDegToLutIdx(dRes.depAngleDeg);
+      cellAreaKm2[cellCursor] = (dists[r] * dr * dTheta) / 1e6;
+      cellCursor++;
+    }
+    if (a % 24 === 0) {
+      bar.style.width = `${10 + Math.round((a / numAz) * 75)}%`;
+      await new Promise((r) => setTimeout(r, 0));
+      if (token !== heatmapCalcToken) return;
+    }
+  }
+
+  // 512×512 テクスチャピクセルと極座標グリッドの事前マッピング構築
+  const size = 512;
+  const cvs = (heatmapBaseCache && heatmapBaseCache.canvas) ? heatmapBaseCache.canvas : document.createElement('canvas');
+  cvs.width = size; cvs.height = size;
+  const ctx = cvs.getContext('2d');
+  const imgData = ctx.createImageData(size, size);
+
+  const pixelInRange = new Uint8Array(size * size);
+  const pixelBaseE = new Float32Array(size * size);
+  const pixelAzIdx = new Uint16Array(size * size);
+  const pixelDepIdx = new Uint16Array(size * size);
+  const pixelBaseRgb = new Uint8Array(size * size * 3);
+
+  const g = currentGrid;
+  const cosLat0 = Math.cos((st.tx.lat * Math.PI) / 180);
+
+  for (let py = 0; py < size; py++) {
+    const lat = g.north - ((py + 0.5) / size) * (g.north - g.south);
+    const dy = (lat - st.tx.lat) * (Math.PI / 180) * R0;
+    for (let px = 0; px < size; px++) {
+      const lng = g.west + ((px + 0.5) / size) * (g.east - g.west);
+      const dx = (lng - st.tx.lng) * (Math.PI / 180) * R0 * cosLat0;
+      const r = Math.hypot(dx, dy);
+      const h = sampleGridElevation(lat, lng, g);
+      const p = py * size + px;
+      const bOff = p * 3;
+
+      let br = 15, bg = 33, bb = 61;
+      if (h > 0.5) {
+        const t = Math.min(1, h / 900);
+        br = Math.round((0.15 + 0.11 * t) * 255);
+        bg = Math.round((0.17 + 0.12 * t) * 255);
+        bb = Math.round((0.21 + 0.13 * t) * 255);
+      }
+      pixelBaseRgb[bOff] = br;
+      pixelBaseRgb[bOff + 1] = bg;
+      pixelBaseRgb[bOff + 2] = bb;
+
+      if (r <= maxRadiusM) {
+        const az = ((Math.atan2(dx, dy) * 180) / Math.PI + 360) % 360;
+        const aIdx = Math.floor((az / 360) * numAz) % numAz;
+        const rIdx = Math.min(numRanges, Math.round((r / maxRadiusM) * numRanges));
+        const gIdx = aIdx * stride + rIdx;
+
+        pixelInRange[p] = 1;
+        pixelBaseE[p] = baseEGrid[gIdx];
+        pixelAzIdx[p] = Math.floor((az / 360) * LUT_AZ_BINS) % LUT_AZ_BINS;
+        pixelDepIdx[p] = depDegToLutIdx(depGrid[gIdx]);
+      }
+    }
+  }
+
+  lastHeatmapBounds = [[g.south, g.west], [g.north, g.east]];
+  heatmapBaseCache = {
+    size,
+    canvas: cvs,
+    ctx,
+    imgData,
+    pixelInRange,
+    pixelBaseE,
+    pixelAzIdx,
+    pixelDepIdx,
+    pixelBaseRgb,
+    cellBaseE,
+    cellAzIdx,
+    cellDepIdx,
+    cellAreaKm2
+  };
+
+  renderHeatmapFromCache(store.getState().rf, null, true);
+
+  bar.style.width = '100%';
+  statusLbl.textContent = `完了 (${numAz}方位・位相リアルタイム連動)`;
+  btn.disabled = false;
+}
+
+/* ============================================================================
+ * 8. フローティングポップアップ＆スイープ再生
+ * ========================================================================== */
+function showFloatingPopup(meta, cx, cy, worldPt) {
+  const popup = document.getElementById('floatingPopup');
+  const title = document.getElementById('popupTitle');
+  const body = document.getElementById('popupMeta');
+  const actions = document.getElementById('popupActions');
+  actions.innerHTML = '';
+
+  const st = store.getState();
+
+  if (meta.type === 'site') {
+    const s = st.sites.find((x) => x.id === meta.siteId) || st.customRx;
+    const res = resultsCache.get(meta.siteId);
+    store.commit({ selectedSiteId: meta.siteId });
+    title.textContent = s ? s.name : '検証地点';
+    body.innerHTML = res
+      ? `電界強度: <strong style="color:${getFieldColorStyle(res.eRx).color}">${res.eRx.toFixed(1)} dBμV/m</strong><br>距離 ${res.distKm.toFixed(2)}km / 回折損 -${res.diffLoss.toFixed(1)}dB`
+      : '計算中...';
+    addPopupBtn(actions, 'フォーカス', () => { store.requestCameraPreset('selectedSite'); hidePopup(); });
+    addPopupBtn(actions, '詳細を開く', () => { document.getElementById('rightInspector').classList.remove('collapsed'); hidePopup(); });
+  } else if (meta.type === 'transmitter') {
+    title.textContent = PRESETS[st.presetKey].name;
+    body.innerHTML = `${st.rf.ch}ch (${st.rf.freqMHz}MHz) / ERP ${st.rf.erpKw >= 1 ? st.rf.erpKw + 'kW' : Math.round(st.rf.erpKw * 1000) + 'W'}<br>配置半径 R=${st.rf.arrayRadiusM}m / 地上高 ${st.tx.antennaHeightM}m`;
+    addPopupBtn(actions, '送信所視点', () => { store.requestCameraPreset('transmitter'); hidePopup(); });
+    addPopupBtn(actions, 'RF/位相調整', () => { openLeftTab('rf'); hidePopup(); });
+  } else if (meta.type === 'ridge') {
+    const e = meta.edge;
+    title.textContent = e.order === 'principal' ? '主回折稜線 (Deygout)' : '副回折稜線 (Deygout)';
+    body.innerHTML = `送信所から ${(e.distanceM / 1000).toFixed(2)} km / 標高 ${e.elev.toFixed(0)} m<br>パラメータ ν=${e.nu.toFixed(2)} / 回折損 <strong>-${e.lossDb.toFixed(1)} dB</strong>`;
+    addPopupBtn(actions, '稜線へ接近', () => { store.requestCameraPreset('custom', worldPt); hidePopup(); });
+  } else if (meta.type === 'terrain') {
+    const g = meta.geo;
+    title.textContent = '3D地形（任意地点）';
+    body.innerHTML = `緯度 ${g.lat.toFixed(5)} / 経度 ${g.lng.toFixed(5)}<br>DEM標高: 約 ${Math.max(0, g.elev).toFixed(0)} m`;
+    addPopupBtn(actions, 'ここを仮RXに設定', () => {
+      const custom = { id: 'custom_rx', name: '任意3Dクリック地点', lat: g.lat, lng: g.lng, rxH: 10 };
+      store.commit({ customRx: custom, selectedSiteId: 'custom_rx' });
+      hidePopup();
+    });
+    addPopupBtn(actions, 'カメラ移動', () => { store.requestCameraPreset('custom', worldPt); hidePopup(); });
+  }
+
+  const maxX = window.innerWidth - 260;
+  const maxY = window.innerHeight - 170;
+  popup.style.left = `${Math.max(10, Math.min(maxX, cx + 12))}px`;
+  popup.style.top = `${Math.max(60, Math.min(maxY, cy - 20))}px`;
+  popup.classList.add('visible');
+}
+
+function addPopupBtn(parent, label, onClick) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'hud-btn primary';
+  b.textContent = label;
+  b.addEventListener('click', onClick);
+  parent.appendChild(b);
+}
+function hidePopup() { document.getElementById('floatingPopup').classList.remove('visible'); }
+
+let sweepFrameCounter = 0;
+function stepSweepAnimation(deltaScale) {
+  const st = store.getState();
+  if (!st.sweep.playing || st.sweep.mode === 'none') return;
+  const nextAngle = (st.sweep.angleDeg + st.sweep.speed * deltaScale) % 360;
+  document.getElementById('valSweepAngle').textContent = `${nextAngle.toFixed(1)}°`;
+
+  const nextRf = { ...st.rf, quadBeams: st.rf.quadBeams.map((b) => ({ ...b })) };
+  if (st.sweep.mode === 'phase') {
+    const ph = ((nextAngle + 180) % 360) - 180;
+    nextRf.quadBeams[0].phaseDeg = Math.round(ph * 10) / 10;
+    const sl = document.getElementById('rngQuadPh0');
+    const lb = document.getElementById('lblQuadPh0');
+    if (sl) sl.value = String(nextRf.quadBeams[0].phaseDeg);
+    if (lb) lb.textContent = `${nextRf.quadBeams[0].phaseDeg}°`;
+  } else if (st.sweep.mode === 'azimuth') {
+    nextRf.azOffsetDeg = Math.round(nextAngle * 10) / 10;
+    document.getElementById('rngAzOffset').value = String(nextRf.azOffsetDeg);
+    document.getElementById('valAzOffset').textContent = `${nextRf.azOffsetDeg}°`;
+  }
+
+  st.sweep.angleDeg = nextAngle;
+  st.rf = nextRf;
+  const qMax = computePatternMaxAmp(nextRf);
+  updateEffectiveErpDisplay(nextRf, qMax);
+  ctrl3d.updatePattern3D(nextRf, qMax, st.patternRadiusM, st.patternOpacity);
+
+  // 3D地形上の電界ヒートマップもリアルタイム更新（2フレームごとに更新、2D側は12フレームごと）
+  if (sweepFrameCounter % 2 === 0) {
+    renderHeatmapFromCache(nextRf, qMax, sweepFrameCounter % 12 === 0);
+  }
+
+  // 6地点の数値・ピン・インスペクタ更新
+  if (sweepFrameCounter % 4 === 0) recomputeAllSites();
+  sweepFrameCounter = (sweepFrameCounter + 1) % 24;
+}
+
+/* ============================================================================
+ * 9. UI生成 & イベントバインディング
+ * ========================================================================== */
+function buildQuadCardsUI() {
+  const container = document.getElementById('quadCardsContainer');
+  container.innerHTML = '';
+  const colors = ['#fbbf24', '#4ade80', '#c084fc', '#fb923c'];
+  const beams = store.getState().rf.quadBeams;
+
+  beams.forEach((b, idx) => {
+    const card = document.createElement('div');
+    card.className = 'ant-card';
+    card.innerHTML = `
+      <div class="ant-card-head">
+        <span style="color:${colors[idx]};">● アンテナ ${idx + 1}</span>
+        <span id="lblQuadPh${idx}" style="color:var(--accent);">${b.phaseDeg}°</span>
+      </div>
+      <div class="ctrl-row">
+        <label>位相</label>
+        <input type="range" id="rngQuadPh${idx}" min="-180" max="180" step="5" value="${b.phaseDeg}" />
+      </div>
+      <div class="mini-grid">
+        <label class="mini-field"><span>方位(°)</span><input type="number" id="inpQAz${idx}" value="${b.az}" step="5" min="0" max="360" /></label>
+        <label class="mini-field"><span>重み w</span><input type="number" id="inpQW${idx}" value="${b.w}" step="0.05" min="0" max="5" /></label>
+        <label class="mini-field"><span>チルト(°)</span><input type="number" id="inpQTilt${idx}" value="${b.tilt}" step="0.2" min="-2" max="15" /></label>
+        <label class="mini-field"><span>水平φ₃dB(°)</span><input type="number" id="inpQHbw${idx}" value="${b.hbw}" step="5" min="15" max="360" /></label>
+        <label class="mini-field"><span>垂直θ₃dB(°)</span><input type="number" id="inpQVbw${idx}" value="${b.vbw}" step="0.5" min="1.0" max="40.0" /></label>
+        <label class="mini-field"><span>F/B (dB)</span><input type="number" id="inpQFb${idx}" value="${b.fb}" step="1" min="0" max="40" /></label>
+      </div>
+    `;
+    container.appendChild(card);
+
+    const updateBeam = () => {
+      const st = store.getState();
+      const rawHbw = parseFloat(document.getElementById(`inpQHbw${idx}`).value);
+      const rawVbw = parseFloat(document.getElementById(`inpQVbw${idx}`).value);
+      const rawFb = parseFloat(document.getElementById(`inpQFb${idx}`).value);
+      const nextBeams = st.rf.quadBeams.map((x, i) => i !== idx ? x : {
+        ...x,
+        phaseDeg: parseFloat(document.getElementById(`rngQuadPh${idx}`).value) || 0,
+        az: parseFloat(document.getElementById(`inpQAz${idx}`).value) || 0,
+        w: Math.max(0, parseFloat(document.getElementById(`inpQW${idx}`).value) || 0),
+        tilt: parseFloat(document.getElementById(`inpQTilt${idx}`).value) || 0,
+        hbw: Number.isFinite(rawHbw) ? Math.max(15, rawHbw) : x.hbw,
+        vbw: Number.isFinite(rawVbw) ? Math.max(1.0, rawVbw) : x.vbw,
+        fb: Number.isFinite(rawFb) ? Math.max(0, rawFb) : x.fb
+      });
+      document.getElementById(`lblQuadPh${idx}`).textContent = `${nextBeams[idx].phaseDeg}°`;
+      store.commit({
+        rf: { ...st.rf, quadBeams: nextBeams },
+        sweep: { ...st.sweep, playing: false }
+      });
+    };
+    ['rngQuadPh', 'inpQAz', 'inpQW', 'inpQTilt', 'inpQHbw', 'inpQVbw', 'inpQFb'].forEach((p) => {
+      document.getElementById(`${p}${idx}`).addEventListener('input', updateBeam);
+    });
+  });
+}
+
+function populatePresetsSelect() {
+  const sel = document.getElementById('selPreset');
+  sel.innerHTML = '';
+  Object.entries(PRESETS).forEach(([k, p]) => {
+    const opt = document.createElement('option');
+    opt.value = k;
+    opt.textContent = `[${p.remoteId}] ${p.name} (${p.ch}ch)`;
+    sel.appendChild(opt);
+  });
+  sel.value = store.getState().presetKey;
+}
+
+async function loadPreset(key) {
+  const p = PRESETS[key];
+  if (!p) return;
+  const prevSite = store.getState().siteGroup;
+  setStatus(`DEM地形タイル取得中 (${p.name})...`);
+
+  document.getElementById('selPreset').value = key;
+  document.getElementById('btnSiteJuo').classList.toggle('active', p.site === 'juo');
+  document.getElementById('btnSiteSkytree').classList.toggle('active', p.site === 'skytree');
+
+  const spanKm = p.site === 'skytree' ? 210 : 65;
+  const centerLat = p.site === 'skytree' ? 36.25 : 36.80;
+  const centerLng = p.site === 'skytree' ? 140.25 : 140.72;
+
+  if (!currentGrid || prevSite !== p.site) {
+    currentGrid = await buildDemGridForArea(centerLat, centerLng, spanKm, 128, 128);
+    ctrl3d.buildTerrain(currentGrid, store.getState().verticalExaggeration);
+    lastHeatmapCanvas = null;
+    if (map2dOverlay) { map2d.removeLayer(map2dOverlay); map2dOverlay = null; }
+  }
+
+  const txGroundH = await getGroundElevation(p.tx.lat, p.tx.lng, 14) || sampleGridElevation(p.tx.lat, p.tx.lng, currentGrid);
+  const baseQuadObj = { patternMode: p.pattern, freqMHz: p.freq, arrayRadiusM: p.arrayRadiusM, azOffsetDeg: 0, quadBeams: p.quad };
+  const nextRf = {
+    ch: p.ch,
+    freqMHz: p.freq,
+    erpKw: p.erp,
+    powerMode: store.getState().rf.powerMode || 'fixed_max_erp',
+    refQuadMaxMag: computePatternMaxAmp(baseQuadObj),
+    patternMode: p.pattern,
+    horizAz: p.horizAz,
+    horizAz2: p.horizAz2,
+    secondBeamDb: p.secondBeamDb,
+    hbw: p.hbw,
+    fbRatio: p.fbRatio,
+    tiltDeg: p.tilt,
+    vbwDeg: p.vbw,
+    arrayRadiusM: p.arrayRadiusM,
+    azOffsetDeg: 0,
+    clutterMode: store.getState().rf.clutterMode,
+    kFactor: store.getState().rf.kFactor,
+    quadBeams: p.quad.map((b) => ({ ...b }))
+  };
+
+  store.commit({
+    presetKey: key,
+    siteGroup: p.site,
+    tx: { lat: p.tx.lat, lng: p.tx.lng, antennaHeightM: p.txH, groundH: txGroundH },
+    rf: nextRf
+  });
+
+  document.getElementById('selPatternMode').value = nextRf.patternMode;
+  document.getElementById('inpHbw').value = String(nextRf.hbw);
+  document.getElementById('inpFbRatio').value = String(nextRf.fbRatio);
+  document.getElementById('inpVbw').value = String(nextRf.vbwDeg);
+  document.getElementById('inpTilt').value = String(nextRf.tiltDeg);
+  syncPatternInputStates(nextRf.patternMode);
+  document.getElementById('rngArrayR').value = String(nextRf.arrayRadiusM);
+  document.getElementById('valArrayR').textContent = `${nextRf.arrayRadiusM.toFixed(2)}m`;
+  document.getElementById('rngAzOffset').value = '0';
+  document.getElementById('valAzOffset').textContent = '0°';
+  document.getElementById('selAreaRadius').value = String(p.radiusKm);
+  buildQuadCardsUI();
+
+  txMarker2d.setLatLng([p.tx.lat, p.tx.lng]).setTooltipContent(`[${p.remoteId}] ${p.name}`);
+  ctrl3d.updateTxTower(p.tx.lat, p.tx.lng, txGroundH, p.txH);
+  await recomputeAllSites();
+  store.requestCameraPreset('overview');
+  await runHeatmapCalculation(true);
+  setStatus(`準備完了: ${p.name} (位相・スイープ連動リアルタイム電界マップ有効)`);
+}
+
+function openLeftTab(tabName) {
+  document.getElementById('leftDrawer').classList.remove('collapsed');
+  document.querySelectorAll('.drawer-tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === tabName));
+  document.querySelectorAll('.tab-pane').forEach((p) => p.classList.toggle('active', p.id === `tab-${tabName}`));
+}
+
+// ストア購読
+let prevKFactor = store.getState().rf.kFactor;
+let prevClutterMode = store.getState().rf.clutterMode;
+
+store.subscribe((st, changed) => {
+  if (changed.has('viewMode')) {
+    document.getElementById('workspace').dataset.view = st.viewMode;
+    document.getElementById('btnView3d').setAttribute('aria-pressed', String(st.viewMode === '3d'));
+    document.getElementById('btnViewSplit').setAttribute('aria-pressed', String(st.viewMode === 'split'));
+    document.getElementById('btnView2d').setAttribute('aria-pressed', String(st.viewMode === '2d'));
+    requestAnimationFrame(() => {
+      ctrl3d.resize();
+      map2d.invalidateSize();
+    });
+  }
+  if (changed.has('verticalExaggeration')) {
+    ctrl3d.updateKz(st.verticalExaggeration);
+    ctrl3d.updateTxTower(st.tx.lat, st.tx.lng, st.tx.groundH, st.tx.antennaHeightM);
+    updateInspectorAnd3D();
+  }
+  if (changed.has('rf')) {
+    recomputeAllSites();
+    const baseChanged = st.rf.kFactor !== prevKFactor || st.rf.clutterMode !== prevClutterMode;
+    prevKFactor = st.rf.kFactor;
+    prevClutterMode = st.rf.clutterMode;
+    if (baseChanged && heatmapBaseCache) {
+      runHeatmapCalculation(true);
+    } else if (heatmapBaseCache) {
+      renderHeatmapFromCache(st.rf, null, true);
+    }
+  } else if (changed.has('customRx')) {
+    recomputeAllSites();
+  }
+  if (changed.has('selectedSiteId') || changed.has('layers') || changed.has('patternRadiusM') || changed.has('patternOpacity') || changed.has('fresnelScale')) {
+    renderSiteTable();
+    updateInspectorAnd3D();
+  }
+  if (changed.has('sweep')) {
+    ctrl3d.sweepPlaying = st.sweep.playing;
+    document.getElementById('btnSweepPlay').textContent = st.sweep.playing ? '❚❚ 一時停止' : '▶ 再生';
+    document.getElementById('selSweepMode').value = st.sweep.mode;
+    if (!st.sweep.playing && heatmapBaseCache) {
+      renderHeatmapFromCache(st.rf, null, true);
+    }
+  }
+  if (changed.has('cameraRequest') && st.cameraRequest) {
+    ctrl3d.applyCameraPreset(st.cameraRequest.preset, st, st.cameraRequest.customTarget);
+  }
+});
+
+// イベント登録
+document.getElementById('selPreset').addEventListener('change', (e) => loadPreset(e.target.value));
+document.getElementById('btnSiteJuo').addEventListener('click', () => loadPreset('juo_nhk_g'));
+document.getElementById('btnSiteSkytree').addEventListener('click', () => loadPreset('skytree_nhk_g'));
+
+document.getElementById('btnView3d').addEventListener('click', () => store.commit({ viewMode: '3d' }));
+document.getElementById('btnViewSplit').addEventListener('click', () => store.commit({ viewMode: 'split' }));
+document.getElementById('btnView2d').addEventListener('click', () => store.commit({ viewMode: '2d' }));
+
+document.getElementById('btnCamOverview').addEventListener('click', () => store.requestCameraPreset('overview'));
+document.getElementById('btnCamTx').addEventListener('click', () => store.requestCameraPreset('transmitter'));
+document.getElementById('btnCamSite').addEventListener('click', () => store.requestCameraPreset('selectedSite'));
+
+document.getElementById('btnCloseDrawer').addEventListener('click', () => document.getElementById('leftDrawer').classList.add('collapsed'));
+document.querySelectorAll('.rail-pill').forEach((btn) => btn.addEventListener('click', () => openLeftTab(btn.dataset.openTab)));
+document.querySelectorAll('.drawer-tab').forEach((btn) => btn.addEventListener('click', () => openLeftTab(btn.dataset.tab)));
+
+document.getElementById('btnToggleInspector').addEventListener('click', () => document.getElementById('rightInspector').classList.toggle('collapsed'));
+document.getElementById('btnCloseInspector').addEventListener('click', () => document.getElementById('rightInspector').classList.add('collapsed'));
+document.getElementById('btnClosePopup').addEventListener('click', hidePopup);
+
+const toggleHud = () => document.body.classList.toggle('hud-hidden');
+document.getElementById('btnHideHud').addEventListener('click', toggleHud);
+document.getElementById('btnRestoreHud').addEventListener('click', toggleHud);
+window.addEventListener('keydown', (e) => {
+  if (e.key.toLowerCase() === 'h' && !['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName)) {
+    toggleHud();
+  }
+});
+
+// レイヤーチェックボックス
+const layerMap = {
+  chkTerrain: 'terrain', chkPattern3d: 'pattern3d', chkFresnel: 'fresnel',
+  chkDiffraction: 'diffraction', chkHeatmap3d: 'heatmap', chkMarkers: 'markers', chkContours: 'contours'
+};
+Object.entries(layerMap).forEach(([id, key]) => {
+  document.getElementById(id).addEventListener('change', (e) => {
+    store.commit({ layers: { ...store.getState().layers, [key]: e.target.checked } });
+  });
+});
+
+// スライダー類
+document.getElementById('rngKz').addEventListener('input', (e) => {
+  const v = parseFloat(e.target.value);
+  document.getElementById('valKz').textContent = `${v.toFixed(1)}x`;
+  store.commit({ verticalExaggeration: v });
+});
+document.getElementById('rngPatScale').addEventListener('input', (e) => {
+  const v = parseFloat(e.target.value);
+  document.getElementById('valPatScale').textContent = `${(v / 1000).toFixed(1)}km`;
+  store.commit({ patternRadiusM: v });
+});
+document.getElementById('rngPatOpacity').addEventListener('input', (e) => {
+  const v = parseFloat(e.target.value);
+  document.getElementById('valPatOpacity').textContent = `${Math.round(v * 100)}%`;
+  store.commit({ patternOpacity: v });
+});
+document.getElementById('rngFresnelScale').addEventListener('input', (e) => {
+  const v = parseFloat(e.target.value);
+  document.getElementById('valFresnelScale').textContent = `${v.toFixed(1)}x`;
+  store.commit({ fresnelScale: v });
+});
+
+function syncPatternInputStates(mode) {
+  const isOmni = mode === 'omni';
+  document.getElementById('inpHbw').disabled = isOmni;
+  document.getElementById('inpFbRatio').disabled = isOmni;
+}
+
+// RFパラメータ
+document.getElementById('selPowerMode').addEventListener('change', (e) => {
+  store.commit({ rf: { ...store.getState().rf, powerMode: e.target.value } });
+});
+document.getElementById('selPatternMode').addEventListener('change', (e) => {
+  const mode = e.target.value;
+  syncPatternInputStates(mode);
+  store.commit({ rf: { ...store.getState().rf, patternMode: mode } });
+});
+document.getElementById('inpHbw').addEventListener('input', (e) => {
+  const v = Math.max(15, parseFloat(e.target.value) || 90);
+  const st = store.getState();
+  const nextBeams = st.rf.quadBeams.map((b, i) => {
+    const el = document.getElementById(`inpQHbw${i}`);
+    if (el) el.value = String(v);
+    return { ...b, hbw: v };
+  });
+  store.commit({ rf: { ...st.rf, hbw: v, quadBeams: nextBeams } });
+});
+document.getElementById('inpFbRatio').addEventListener('input', (e) => {
+  const v = Math.max(0, parseFloat(e.target.value) || 0);
+  const st = store.getState();
+  const nextBeams = st.rf.quadBeams.map((b, i) => {
+    const el = document.getElementById(`inpQFb${i}`);
+    if (el) el.value = String(v);
+    return { ...b, fb: v };
+  });
+  store.commit({ rf: { ...st.rf, fbRatio: v, quadBeams: nextBeams } });
+});
+document.getElementById('inpVbw').addEventListener('input', (e) => {
+  const v = Math.max(1.0, parseFloat(e.target.value) || 12.0);
+  const st = store.getState();
+  const nextBeams = st.rf.quadBeams.map((b, i) => {
+    const el = document.getElementById(`inpQVbw${i}`);
+    if (el) el.value = String(v);
+    return { ...b, vbw: v };
+  });
+  store.commit({ rf: { ...st.rf, vbwDeg: v, quadBeams: nextBeams } });
+});
+document.getElementById('inpTilt').addEventListener('input', (e) => {
+  const raw = parseFloat(e.target.value);
+  const v = Number.isFinite(raw) ? raw : 2.2;
+  const st = store.getState();
+  const nextBeams = st.rf.quadBeams.map((b, i) => {
+    const el = document.getElementById(`inpQTilt${i}`);
+    if (el) el.value = String(v);
+    return { ...b, tilt: v };
+  });
+  store.commit({ rf: { ...st.rf, tiltDeg: v, quadBeams: nextBeams } });
+});
+document.getElementById('rngArrayR').addEventListener('input', (e) => {
+  const v = parseFloat(e.target.value);
+  document.getElementById('valArrayR').textContent = `${v.toFixed(2)}m`;
+  store.commit({ rf: { ...store.getState().rf, arrayRadiusM: v } });
+});
+document.getElementById('rngAzOffset').addEventListener('input', (e) => {
+  const v = parseFloat(e.target.value);
+  document.getElementById('valAzOffset').textContent = `${v}°`;
+  store.commit({ rf: { ...store.getState().rf, azOffsetDeg: v } });
+});
+document.getElementById('selClutter').addEventListener('change', (e) => {
+  store.commit({ rf: { ...store.getState().rf, clutterMode: e.target.value } });
+});
+document.getElementById('selKFactor').addEventListener('change', (e) => {
+  store.commit({ rf: { ...store.getState().rf, kFactor: parseFloat(e.target.value) } });
+});
+
+// ヒートマップ計算
+document.getElementById('btnCalcArea3d').addEventListener('click', () => runHeatmapCalculation(false));
+
+// インスペクタアクション
+document.getElementById('btnFocusSelected').addEventListener('click', () => store.requestCameraPreset('selectedSite'));
+document.getElementById('btnFocusRidge').addEventListener('click', () => {
+  const st = store.getState();
+  const res = resultsCache.get(st.selectedSiteId);
+  if (res && res.edges.length > 0 && currentGrid) {
+    const e = res.edges[0];
+    const w = geoToWorld(e.lat, e.lng, e.elev, currentGrid, st.verticalExaggeration);
+    store.requestCameraPreset('custom', w);
+  }
+});
+
+// スイープ操作
+document.getElementById('selSweepMode').addEventListener('change', (e) => {
+  const mode = e.target.value;
+  store.commit({ sweep: { ...store.getState().sweep, mode, playing: mode !== 'none' } });
+});
+document.getElementById('btnSweepPlay').addEventListener('click', () => {
+  const sw = store.getState().sweep;
+  const mode = sw.mode === 'none' ? 'phase' : sw.mode;
+  store.commit({ sweep: { ...sw, mode, playing: !sw.playing } });
+});
+function resetDirectivityToPreset() {
+  const st = store.getState();
+  const p = PRESETS[st.presetKey] || PRESETS.juo_nhk_g;
+  const resetBaseObj = { patternMode: p.pattern, freqMHz: p.freq, arrayRadiusM: p.arrayRadiusM, azOffsetDeg: 0, quadBeams: p.quad };
+  const nextRf = {
+    ...st.rf,
+    refQuadMaxMag: computePatternMaxAmp(resetBaseObj),
+    patternMode: p.pattern,
+    horizAz: p.horizAz,
+    horizAz2: p.horizAz2,
+    secondBeamDb: p.secondBeamDb,
+    hbw: p.hbw,
+    fbRatio: p.fbRatio,
+    tiltDeg: p.tilt,
+    vbwDeg: p.vbw,
+    arrayRadiusM: p.arrayRadiusM,
+    azOffsetDeg: 0,
+    quadBeams: p.quad.map((b) => ({ ...b }))
+  };
+
+  document.getElementById('selPatternMode').value = nextRf.patternMode;
+  document.getElementById('inpHbw').value = String(nextRf.hbw);
+  document.getElementById('inpFbRatio').value = String(nextRf.fbRatio);
+  document.getElementById('inpVbw').value = String(nextRf.vbwDeg);
+  document.getElementById('inpTilt').value = String(nextRf.tiltDeg);
+  syncPatternInputStates(nextRf.patternMode);
+  document.getElementById('rngArrayR').value = String(nextRf.arrayRadiusM);
+  document.getElementById('valArrayR').textContent = `${nextRf.arrayRadiusM.toFixed(2)}m`;
+  document.getElementById('rngAzOffset').value = '0';
+  document.getElementById('valAzOffset').textContent = '0°';
+  document.getElementById('valSweepAngle').textContent = '0.0°';
+
+  store.commit({
+    rf: nextRf,
+    sweep: { ...st.sweep, mode: 'none', playing: false, angleDeg: 0 }
+  });
+  buildQuadCardsUI();
+  setStatus(`指向性設定を初期値へ戻しました (${p.name})`);
+}
+
+document.getElementById('btnSweepStop').addEventListener('click', () => {
+  document.getElementById('valSweepAngle').textContent = '0.0°';
+  store.commit({ sweep: { ...store.getState().sweep, mode: 'none', playing: false, angleDeg: 0 } });
+});
+document.getElementById('btnSweepReset').addEventListener('click', resetDirectivityToPreset);
+document.getElementById('rngSweepSpeed').addEventListener('input', (e) => {
+  store.commit({ sweep: { ...store.getState().sweep, speed: parseFloat(e.target.value) } });
+});
+
+new ResizeObserver(() => ctrl3d.resize()).observe(document.getElementById('canvas3d'));
+
+// 起動
+populatePresetsSelect();
+buildQuadCardsUI();
+loadPreset('juo_nhk_g');
+</script>
+</body>
+</html>
